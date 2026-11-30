@@ -31,17 +31,13 @@ import {
   Car,
   ShieldCheck,
   Leaf,
-  Sun,
-  Moon,
   Check,
 } from "lucide-react";
-import { useTheme } from "@/context/ThemeContext";
 import { useNavigationTransition } from "@/context/NavigationTransitionContext";
 import ServiceInquiryModal, { SERVICES_DATA } from "@/components/ServiceInquiryModal";
 import PickupBookingModal from "@/components/PickupBookingModal";
 
 export default function ScrapCollectionPage() {
-  const { theme, toggleTheme } = useTheme();
   const { triggerTransition } = useNavigationTransition();
 
   // Modal states
@@ -54,8 +50,6 @@ export default function ScrapCollectionPage() {
     "papers",
     "plastics",
   ]);
-
-  const selectedLocation = "Boring Road, Patna";
 
   // Scroll lock and ESC key handling for all modals
   useEffect(() => {

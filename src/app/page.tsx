@@ -12,7 +12,6 @@ import ContactSection from "@/components/ContactSection";
 import Footer from "@/components/Footer";
 import PickupBookingModal from "@/components/PickupBookingModal";
 import AdminAuthModal from "@/components/ui/admin-auth-modal";
-import { useNavigationTransition } from "@/context/NavigationTransitionContext";
 import {
   ChevronDown,
   Building,
@@ -26,7 +25,6 @@ import { useTheme } from "@/context/ThemeContext";
 
 export default function Home() {
   const { theme, toggleTheme } = useTheme();
-  const { triggerTransition } = useNavigationTransition();
 
   const [sellModalOpen, setSellModalOpen] = useState(false);
   const [businessModalOpen, setBusinessModalOpen] = useState(false);

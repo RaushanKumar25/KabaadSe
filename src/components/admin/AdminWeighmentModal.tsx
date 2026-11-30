@@ -35,21 +35,23 @@ export interface PickupWeighmentTarget {
   locality?: string;
   city?: string;
   pincode?: string;
+  estimatedLoad?: string;
   collectorName?: string | null;
   upiId?: string | null;
   payoutRef?: string | null;
-  items?: Array<{ category?: string; name?: string; rate?: number; actualWeight?: number; estimatedWeight?: number }> | null;
-  finalBreakdown?: Array<{ category: string; rate: number; actualWeight: number }> | null;
+  items?: any;
+  finalBreakdown?: any;
   totalPayoutInr?: number | null;
   actualWeightKg?: number | null;
-  [key: string]: unknown;
+  status?: string;
+  [key: string]: any;
 }
 
 interface AdminWeighmentModalProps {
   isOpen: boolean;
   pickup: PickupWeighmentTarget | null;
   onClose: () => void;
-  onSuccess: (updatedPickup: unknown) => void;
+  onSuccess: (updatedPickup: any) => void;
 }
 
 export default function AdminWeighmentModal({
@@ -278,7 +280,7 @@ export default function AdminWeighmentModal({
             <div>
               <span className="text-slate-400 block text-[11px]">Est. Load</span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 block">
-                {pickup.estimatedLoad || "Standard"}
+                {String(pickup.estimatedLoad || "Standard")}
               </span>
             </div>
           </div>

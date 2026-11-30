@@ -1,21 +1,17 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import {
   X,
   Loader2,
   Check,
   Truck,
-  Boxes,
   Calendar,
   Phone,
-  MapPin,
   User,
   ShieldCheck,
-  IndianRupee,
   Sparkles,
-  Clock,
   CreditCard,
 } from "lucide-react";
 
@@ -198,6 +194,7 @@ export default function PickupBookingModal({
       document.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = originalOverflow;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {

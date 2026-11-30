@@ -50,8 +50,8 @@ interface PickupItem {
   payoutRef?: string | null;
   payoutStatus?: string | null;
   collectorName?: string | null;
-  items?: unknown;
-  finalBreakdown?: unknown;
+  items?: any;
+  finalBreakdown?: any;
   scrapTypes?: string;
   status: string;
   createdAt: string;
@@ -242,10 +242,12 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     fetchPickups();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     fetchRates(selectedRateCity);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRateCity]);
 
   // -------------------------------------------------------------
@@ -1709,7 +1711,7 @@ export default function AdminDashboardPage() {
         isOpen={!!weighmentPickup}
         pickup={weighmentPickup}
         onClose={() => setWeighmentPickup(null)}
-        onSuccess={(updated) => {
+        onSuccess={(updated: any) => {
           setWeighmentPickup(null);
           fetchPickups(false);
           const shortId = `#KB-${(updated?.id || "").slice(-6).toUpperCase()}`;

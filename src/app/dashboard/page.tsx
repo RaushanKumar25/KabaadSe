@@ -16,25 +16,18 @@ import {
   Package,
   Calendar,
   MapPin,
-  Clock,
   CheckCircle2,
-  AlertCircle,
   LogOut,
   Plus,
   RefreshCw,
   FileText,
   Printer,
   X,
-  ShieldCheck,
   Zap,
   ArrowRight,
-  User,
-  Phone,
-  Mail,
   IndianRupee,
   Scale,
   Leaf,
-  Flame,
   Edit3,
   Save,
   ChevronRight,
@@ -47,7 +40,6 @@ import {
   TrendingUp,
   CreditCard,
   AlertTriangle,
-  Sparkles,
   Camera,
   BookOpen,
 } from "lucide-react";
@@ -263,6 +255,7 @@ export default function CustomerDashboardPage() {
 
   useEffect(() => {
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Handle Logout
