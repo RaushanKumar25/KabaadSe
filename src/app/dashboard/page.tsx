@@ -63,17 +63,29 @@ interface CustomerProfile {
 interface CustomerPickup {
   id: string;
   customerId?: string | null;
+  userId?: string | null;
   customerName: string;
   customerPhone: string;
   city: string;
   locality: string;
   address: string;
+  pincode?: string;
   pickupDate: string;
+  scheduledDate?: string;
+  timeSlot?: string;
   estimatedLoad: string;
+  estimatedWeightKg?: number;
   scrapTypes: string;
+  items?: any;
   status: string;
+  collectorName?: string | null;
   actualWeightKg?: number | null;
+  totalPayoutInr?: number | null;
   finalPayoutInr?: number | null;
+  finalBreakdown?: any;
+  upiId?: string | null;
+  payoutRef?: string | null;
+  payoutStatus?: string | null;
   createdAt: string;
 }
 
@@ -87,8 +99,20 @@ const STATUS_CONFIGS: Record<
     text: "text-amber-700 dark:text-amber-300",
     border: "border-amber-200 dark:border-amber-800/60",
   },
+  ASSIGNED: {
+    label: "Collector Assigned",
+    bg: "bg-indigo-50 dark:bg-indigo-950/40",
+    text: "text-indigo-700 dark:text-indigo-300",
+    border: "border-indigo-200 dark:border-indigo-800/60",
+  },
+  OUT_FOR_PICKUP: {
+    label: "Out for Pickup",
+    bg: "bg-sky-50 dark:bg-sky-950/40",
+    text: "text-sky-700 dark:text-sky-300",
+    border: "border-sky-200 dark:border-sky-800/60",
+  },
   CONFIRMED: {
-    label: "Assigned",
+    label: "Collector Assigned",
     bg: "bg-sky-50 dark:bg-sky-950/40",
     text: "text-sky-700 dark:text-sky-300",
     border: "border-sky-200 dark:border-sky-800/60",
@@ -254,7 +278,10 @@ export default function CustomerDashboardPage() {
 
   // Metrics
   const activePickupsList = useMemo(
-    () => pickups.filter((p) => ["PENDING", "CONFIRMED"].includes(p.status)),
+    () =>
+      pickups.filter((p) =>
+        ["PENDING", "ASSIGNED", "OUT_FOR_PICKUP", "CONFIRMED"].includes(p.status)
+      ),
     [pickups]
   );
   const completedPickupsList = useMemo(
@@ -266,7 +293,13 @@ export default function CustomerDashboardPage() {
   const totalEarnings = useMemo(
     () =>
       completedPickupsList.reduce(
-        (sum, p) => sum + (typeof p.finalPayoutInr === "number" ? p.finalPayoutInr : 0),
+        (sum, p) =>
+          sum +
+          (typeof p.totalPayoutInr === "number"
+            ? p.totalPayoutInr
+            : typeof p.finalPayoutInr === "number"
+            ? p.finalPayoutInr
+            : 0),
         0
       ),
     [completedPickupsList]
@@ -1375,82 +1408,91 @@ export default function CustomerDashboardPage() {
 
                 {/* 4-Step Interactive Timeline */}
                 <div className="rounded-none bg-slate-50 dark:bg-[#0F172A]/80 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-                  <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider block border-b border-slate-200 dark:border-slate-800 pb-2">
-                    Pickup Progress Timeline
-                  </span>
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider block">
+                      Pickup Lifecycle Tracker
+                    </span>
+                    <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                      {drawerPickup.status}
+                    </span>
+                  </div>
 
                   <div className="relative pl-6 space-y-5 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800">
-                    {/* Stage 1: Booked */}
+                    {/* Stage 1: PENDING (Booked) */}
                     <div className="relative">
                       <span className="absolute -left-6 top-0.5 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
                         ✓
                       </span>
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-950 dark:text-white">Booking Confirmed</span>
+                          <span className="text-xs font-bold text-slate-950 dark:text-white">1. Order Logged</span>
                           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                             {drawerPickup.createdAt ? new Date(drawerPickup.createdAt).toLocaleDateString() : "Logged"}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Doorstep slot scheduled for <strong>{drawerPickup.pickupDate}</strong>
+                          Doorstep slot scheduled for <strong>{drawerPickup.pickupDate}</strong> {drawerPickup.timeSlot && `(${drawerPickup.timeSlot})`}
                         </p>
                       </div>
                     </div>
 
-                    {/* Stage 2: Assigned */}
+                    {/* Stage 2: ASSIGNED */}
                     <div className="relative">
                       <span
                         className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${
-                          ["CONFIRMED", "COMPLETED"].includes(drawerPickup.status)
+                          ["ASSIGNED", "OUT_FOR_PICKUP", "CONFIRMED", "COMPLETED"].includes(drawerPickup.status)
                             ? "bg-emerald-600 text-white"
                             : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700"
                         }`}
                       >
-                        {["CONFIRMED", "COMPLETED"].includes(drawerPickup.status) ? "✓" : "2"}
+                        {["ASSIGNED", "OUT_FOR_PICKUP", "CONFIRMED", "COMPLETED"].includes(drawerPickup.status) ? "✓" : "2"}
                       </span>
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-950 dark:text-white">Collector Assigned</span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400">
-                            {drawerPickup.status === "CONFIRMED" ? "Active" : "Auto-Sector"}
+                          <span className="text-xs font-bold text-slate-950 dark:text-white">2. Collector Assigned</span>
+                          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                            {drawerPickup.collectorName || (["ASSIGNED", "CONFIRMED"].includes(drawerPickup.status) ? "Assigned" : "Pending")}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {["CONFIRMED", "COMPLETED"].includes(drawerPickup.status)
-                            ? "Verified collector en route with ISO Bluetooth scale"
-                            : "Pending assignment for current sector"}
+                          {drawerPickup.collectorName
+                            ? `Agent: ${drawerPickup.collectorName}`
+                            : ["ASSIGNED", "OUT_FOR_PICKUP", "CONFIRMED", "COMPLETED"].includes(drawerPickup.status)
+                            ? "Verified doorstep collector assigned"
+                            : "Awaiting local sector agent dispatch"}
                         </p>
                       </div>
                     </div>
 
-                    {/* Stage 3: Digital Weighment */}
+                    {/* Stage 3: OUT_FOR_PICKUP */}
                     <div className="relative">
                       <span
                         className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${
-                          drawerPickup.status === "COMPLETED"
+                          ["OUT_FOR_PICKUP", "COMPLETED"].includes(drawerPickup.status)
                             ? "bg-emerald-600 text-white"
                             : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700"
                         }`}
                       >
-                        {drawerPickup.status === "COMPLETED" ? "✓" : "3"}
+                        {["OUT_FOR_PICKUP", "COMPLETED"].includes(drawerPickup.status) ? "✓" : "3"}
                       </span>
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-950 dark:text-white">Digital Scale Weighment</span>
+                          <span className="text-xs font-bold text-slate-950 dark:text-white">3. Out for Pickup</span>
                           <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                             {drawerPickup.actualWeightKg ? `${drawerPickup.actualWeightKg} kg` : drawerPickup.estimatedLoad}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {drawerPickup.actualWeightKg
-                            ? `Certified weighment completed: ${drawerPickup.actualWeightKg} kg`
-                            : "Awaiting doorstep weighment upon collector arrival"}
+                          {drawerPickup.status === "OUT_FOR_PICKUP"
+                            ? "Vehicle en route to your address with certified digital scale"
+                            : drawerPickup.status === "COMPLETED"
+                            ? "Doorstep visit & weighment completed"
+                            : "Vehicle dispatches on scheduled pickup date"}
                         </p>
                       </div>
                     </div>
 
-                    {/* Stage 4: Paid */}
+                    {/* Stage 4: COMPLETED */}
                     <div className="relative">
                       <span
                         className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${
@@ -1463,22 +1505,108 @@ export default function CustomerDashboardPage() {
                       </span>
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-950 dark:text-white">Instant UPI Settlement</span>
-                          {drawerPickup.finalPayoutInr && (
+                          <span className="text-xs font-bold text-slate-950 dark:text-white">4. Weighed & Paid</span>
+                          {(drawerPickup.totalPayoutInr || drawerPickup.finalPayoutInr) && (
                             <span className="text-xs font-bold text-[#15803D] dark:text-emerald-400 tabular-nums">
-                              ₹{drawerPickup.finalPayoutInr.toLocaleString("en-IN")}
+                              ₹{(drawerPickup.totalPayoutInr || drawerPickup.finalPayoutInr)?.toLocaleString("en-IN")}
                             </span>
                           )}
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                           {drawerPickup.status === "COMPLETED"
-                            ? "Payment transferred instantly to customer bank account"
-                            : "Direct UPI payout upon final digital scale verification"}
+                            ? "Payment transferred instantly via UPI to customer"
+                            : "Immediate UPI payout upon final digital scale verification"}
                         </p>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {/* COMPLETED: Itemized Digital Receipt & CO2 Saved Summary Card */}
+                {drawerPickup.status === "COMPLETED" && (
+                  <div className="rounded-none bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300/80 dark:border-emerald-800 p-5 space-y-4">
+                    <div className="flex items-center justify-between border-b border-emerald-200 dark:border-emerald-800/80 pb-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                          ✓
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200 uppercase tracking-wider block">
+                            Certified Digital Receipt
+                          </span>
+                          <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                            Instant UPI Settlement • ISO Verified Scale
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-base sm:text-lg font-black text-[#15803D] dark:text-emerald-300 font-mono block">
+                          ₹{(drawerPickup.totalPayoutInr || drawerPickup.finalPayoutInr || 0).toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono">
+                          {drawerPickup.payoutRef || "UPI-SETTLED"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Itemized Table Breakdown */}
+                    {Array.isArray(drawerPickup.finalBreakdown) && drawerPickup.finalBreakdown.length > 0 && (
+                      <div className="border border-emerald-200 dark:border-emerald-800 rounded-none overflow-hidden bg-white/80 dark:bg-zinc-900/80 shadow-xs">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-emerald-100/70 dark:bg-emerald-950/70 text-[10px] font-bold text-emerald-900 dark:text-emerald-300 uppercase">
+                            <tr>
+                              <th className="py-2 px-3">Item Category</th>
+                              <th className="py-2 px-3 text-right">Rate</th>
+                              <th className="py-2 px-3 text-right">Weight</th>
+                              <th className="py-2 px-3 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-emerald-100 dark:divide-emerald-900/40 text-[11px]">
+                            {drawerPickup.finalBreakdown.map((item: any, idx: number) => (
+                              <tr key={idx}>
+                                <td className="py-2 px-3 font-semibold text-slate-800 dark:text-zinc-200">
+                                  {item.category || item.name}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono text-slate-600 dark:text-zinc-400">
+                                  ₹{item.rate}/kg
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                                  {item.actualWeight || item.weight} kg
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                                  ₹{item.subtotal || Math.round((item.actualWeight || 0) * (item.rate || 0))}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Weight & Eco Impact Grid */}
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div className="p-3 bg-white dark:bg-zinc-900 border border-emerald-200 dark:border-emerald-800 text-xs">
+                        <span className="text-[10px] text-slate-400 block uppercase tracking-wider font-semibold">
+                          Total Weighed
+                        </span>
+                        <span className="text-sm font-bold text-slate-900 dark:text-white font-mono">
+                          {drawerPickup.actualWeightKg ? `${drawerPickup.actualWeightKg} kg` : drawerPickup.estimatedLoad}
+                        </span>
+                      </div>
+
+                      <div className="p-3 bg-white dark:bg-zinc-900 border border-emerald-200 dark:border-emerald-800 text-xs">
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block uppercase tracking-wider font-semibold flex items-center gap-1">
+                          <Leaf className="w-3.5 h-3.5" />
+                          CO₂ Saved
+                        </span>
+                        <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 font-mono">
+                          ~{Math.round((drawerPickup.actualWeightKg || 15) * 1.8)} kg CO₂
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Pickup Details Card */}
                 <div className="rounded-none bg-slate-50 dark:bg-[#0F172A]/80 border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs">
@@ -1644,6 +1772,9 @@ export default function CustomerDashboardPage() {
           setIsBookingModalOpen(false);
           setPreselectedDate("");
           setPreselectedCategory("");
+          fetchData();
+        }}
+        onSuccess={() => {
           fetchData();
         }}
         defaultCity={customer?.defaultAddress ? undefined : "Patna"}

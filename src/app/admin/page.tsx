@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Phone,
   MapPin,
-  Calendar,
   Trash2,
   ExternalLink,
   Plus,
@@ -21,11 +20,15 @@ import {
   X,
   SlidersHorizontal,
   Clock,
-  CheckCircle,
   LogOut,
   Sun,
   Moon,
+  Scale,
+  IndianRupee,
+  UserCheck,
+  Send,
 } from "lucide-react";
+import AdminWeighmentModal from "@/components/admin/AdminWeighmentModal";
 
 interface PickupItem {
   id: string;
@@ -34,8 +37,21 @@ interface PickupItem {
   city: string;
   locality: string;
   address: string;
+  pincode?: string;
   pickupDate: string;
+  scheduledDate?: string;
+  timeSlot?: string;
   estimatedLoad: string;
+  estimatedWeightKg?: number;
+  actualWeightKg?: number | null;
+  totalPayoutInr?: number | null;
+  finalPayoutInr?: number | null;
+  upiId?: string | null;
+  payoutRef?: string | null;
+  payoutStatus?: string | null;
+  collectorName?: string | null;
+  items?: unknown;
+  finalBreakdown?: unknown;
   scrapTypes?: string;
   status: string;
   createdAt: string;
@@ -66,27 +82,39 @@ const STATUS_CONFIGS: Record<
 > = {
   PENDING: {
     label: "Pending",
-    bg: "bg-amber-950/40",
-    text: "text-amber-300",
-    border: "border-amber-800/60",
+    bg: "bg-amber-50 dark:bg-amber-950/40",
+    text: "text-amber-700 dark:text-amber-300",
+    border: "border-amber-300 dark:border-amber-800/60",
+  },
+  ASSIGNED: {
+    label: "Assigned",
+    bg: "bg-blue-50 dark:bg-blue-950/40",
+    text: "text-blue-700 dark:text-blue-300",
+    border: "border-blue-300 dark:border-blue-800/60",
+  },
+  OUT_FOR_PICKUP: {
+    label: "Out for Pickup",
+    bg: "bg-purple-50 dark:bg-purple-950/40",
+    text: "text-purple-700 dark:text-purple-300",
+    border: "border-purple-300 dark:border-purple-800/60",
   },
   CONFIRMED: {
     label: "Confirmed",
-    bg: "bg-sky-950/40",
-    text: "text-sky-300",
-    border: "border-sky-800/60",
+    bg: "bg-sky-50 dark:bg-sky-950/40",
+    text: "text-sky-700 dark:text-sky-300",
+    border: "border-sky-300 dark:border-sky-800/60",
   },
   COMPLETED: {
     label: "Completed",
-    bg: "bg-emerald-950/40",
-    text: "text-emerald-300",
-    border: "border-emerald-800/60",
+    bg: "bg-emerald-50 dark:bg-emerald-950/40",
+    text: "text-emerald-700 dark:text-emerald-300",
+    border: "border-emerald-300 dark:border-emerald-800/60",
   },
   CANCELLED: {
     label: "Cancelled",
-    bg: "bg-zinc-800/60",
-    text: "text-zinc-400",
-    border: "border-zinc-700/60",
+    bg: "bg-zinc-100 dark:bg-zinc-800/60",
+    text: "text-zinc-600 dark:text-zinc-400",
+    border: "border-zinc-300 dark:border-zinc-700/60",
   },
 };
 
@@ -120,6 +148,9 @@ export default function AdminDashboardPage() {
   const [pickupCityFilter, setPickupCityFilter] = useState("ALL");
   const [updatingPickupId, setUpdatingPickupId] = useState<string | null>(null);
   const [selectedPickupDetails, setSelectedPickupDetails] = useState<PickupItem | null>(null);
+  const [weighmentPickup, setWeighmentPickup] = useState<PickupItem | null>(null);
+  const [assigningCollectorId, setAssigningCollectorId] = useState<string | null>(null);
+  const [collectorInput, setCollectorInput] = useState<string>("");
 
   // -------------------------------------------------------------
   // State: Rate Card Manager
@@ -244,10 +275,72 @@ export default function AdminDashboardPage() {
       } else {
         const shortId = `#KB-${id.slice(-6).toUpperCase()}`;
         showToast(`Status updated to ${newStatus} for ${shortId}`, "success");
+        fetchPickups(false);
       }
     } catch {
       setPickups(prevPickups);
       showToast("Server connection error during status update", "error");
+    } finally {
+      setUpdatingPickupId(null);
+    }
+  };
+
+  const handleAssignCollector = async (id: string, name: string) => {
+    if (!name.trim()) {
+      showToast("Please enter a collector or partner name", "error");
+      return;
+    }
+    setUpdatingPickupId(id);
+    try {
+      const res = await fetch(`/api/admin/pickups/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          collectorName: name.trim(),
+          status: "ASSIGNED",
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const shortId = `#KB-${id.slice(-6).toUpperCase()}`;
+        showToast(`Assigned ${name.trim()} to ${shortId}`, "success");
+        setAssigningCollectorId(null);
+        setCollectorInput("");
+        fetchPickups(false);
+      } else {
+        showToast(data.error || "Failed to assign collector", "error");
+      }
+    } catch {
+      showToast("Network error while assigning collector", "error");
+    } finally {
+      setUpdatingPickupId(null);
+    }
+  };
+
+  const handleDispatchPickup = async (id: string) => {
+    setUpdatingPickupId(id);
+    try {
+      const res = await fetch(`/api/admin/pickups/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          status: "OUT_FOR_PICKUP",
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const shortId = `#KB-${id.slice(-6).toUpperCase()}`;
+        showToast(`${shortId} dispatched and Out for Pickup!`, "success");
+        fetchPickups(false);
+      } else {
+        showToast(data.error || "Failed to dispatch pickup", "error");
+      }
+    } catch {
+      showToast("Network error during dispatch", "error");
     } finally {
       setUpdatingPickupId(null);
     }
@@ -413,17 +506,20 @@ export default function AdminDashboardPage() {
     const pending = pickups.filter(
       (p) => (p.status || "").toUpperCase() === "PENDING"
     ).length;
+    const assigned = pickups.filter(
+      (p) => (p.status || "").toUpperCase() === "ASSIGNED"
+    ).length;
+    const outForPickup = pickups.filter((p) =>
+      ["OUT_FOR_PICKUP", "CONFIRMED"].includes((p.status || "").toUpperCase())
+    ).length;
     const completed = pickups.filter(
       (p) => (p.status || "").toUpperCase() === "COMPLETED"
-    ).length;
-    const confirmed = pickups.filter(
-      (p) => (p.status || "").toUpperCase() === "CONFIRMED"
     ).length;
     const cancelled = pickups.filter(
       (p) => (p.status || "").toUpperCase() === "CANCELLED"
     ).length;
 
-    return { total, pending, completed, confirmed, cancelled };
+    return { total, pending, assigned, outForPickup, completed, cancelled, confirmed: outForPickup };
   }, [pickups]);
 
   // Unique cities from pickups
@@ -441,7 +537,9 @@ export default function AdminDashboardPage() {
     return pickups.filter((item) => {
       const itemStatus = (item.status || "PENDING").toUpperCase();
       const statusMatches =
-        statusFilter === "ALL" || itemStatus === statusFilter.toUpperCase();
+        statusFilter === "ALL" ||
+        itemStatus === statusFilter.toUpperCase() ||
+        (statusFilter === "OUT_FOR_PICKUP" && itemStatus === "CONFIRMED");
 
       const cityMatches =
         pickupCityFilter === "ALL" ||
@@ -449,11 +547,13 @@ export default function AdminDashboardPage() {
 
       const queryMatches =
         !q ||
-        item.customerName.toLowerCase().includes(q) ||
-        item.customerPhone.includes(q) ||
-        item.address.toLowerCase().includes(q) ||
+        item.customerName?.toLowerCase().includes(q) ||
+        item.customerPhone?.includes(q) ||
+        item.address?.toLowerCase().includes(q) ||
         (item.locality && item.locality.toLowerCase().includes(q)) ||
         (item.city && item.city.toLowerCase().includes(q)) ||
+        (item.collectorName && item.collectorName.toLowerCase().includes(q)) ||
+        (item.upiId && item.upiId.toLowerCase().includes(q)) ||
         (item.scrapTypes && item.scrapTypes.toLowerCase().includes(q)) ||
         item.id.toLowerCase().includes(q);
 
@@ -558,8 +658,8 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* 3 Metric Cards: Clean 1px border, high contrast, non-AI styling */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        {/* 4 Metric Cards: Clean 1px border, high contrast, non-AI styling */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* Card 1: Total Pickups */}
           <div
             onClick={() => setStatusFilter("ALL")}
@@ -600,7 +700,7 @@ export default function AdminDashboardPage() {
                 Pending Requests
               </span>
               <span className="text-[10px] font-mono uppercase text-amber-600 dark:text-amber-300 font-semibold">
-                Action Required
+                To Assign
               </span>
             </div>
             <div className="flex items-baseline justify-between">
@@ -608,12 +708,40 @@ export default function AdminDashboardPage() {
                 {summaryMetrics.pending}
               </span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                Needs call verification
+                Needs partner
               </span>
             </div>
           </div>
 
-          {/* Card 3: Completed Pickups */}
+          {/* Card 3: Out for Pickup */}
+          <div
+            onClick={() => setStatusFilter("OUT_FOR_PICKUP")}
+            className={`p-4 rounded-xl border transition cursor-pointer shadow-xs ${
+              statusFilter === "OUT_FOR_PICKUP"
+                ? "bg-white dark:bg-[#111827] border-purple-500/60 ring-1 ring-purple-500/60"
+                : "bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+              <span className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-purple-500 dark:bg-purple-400" />
+                Active on Field
+              </span>
+              <span className="text-[10px] font-mono uppercase text-purple-600 dark:text-purple-300 font-semibold">
+                In Transit
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-2xl sm:text-3xl font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                {summaryMetrics.outForPickup}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                Collector dispatched
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Completed Pickups */}
           <div
             onClick={() => setStatusFilter("COMPLETED")}
             className={`p-4 rounded-xl border transition cursor-pointer shadow-xs ${
@@ -663,7 +791,8 @@ export default function AdminDashboardPage() {
             {[
               { id: "ALL", label: "All", count: summaryMetrics.total },
               { id: "PENDING", label: "Pending", count: summaryMetrics.pending },
-              { id: "CONFIRMED", label: "Confirmed", count: summaryMetrics.confirmed },
+              { id: "ASSIGNED", label: "Assigned", count: summaryMetrics.assigned },
+              { id: "OUT_FOR_PICKUP", label: "Out for Pickup", count: summaryMetrics.outForPickup },
               { id: "COMPLETED", label: "Completed", count: summaryMetrics.completed },
               { id: "CANCELLED", label: "Cancelled", count: summaryMetrics.cancelled },
             ].map((tab) => {
@@ -753,18 +882,19 @@ export default function AdminDashboardPage() {
             <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
               <thead className="bg-slate-50 dark:bg-[#0B0F19] text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800/80 select-none">
                 <tr>
-                  <th className="py-2.5 px-4">Booking ID & Date</th>
-                  <th className="py-2.5 px-4">Customer</th>
+                  <th className="py-2.5 px-4">Booking ID & Slot</th>
+                  <th className="py-2.5 px-4">Customer & UPI</th>
+                  <th className="py-2.5 px-4">Collector</th>
                   <th className="py-2.5 px-4">Location</th>
-                  <th className="py-2.5 px-4">Scrap Details</th>
+                  <th className="py-2.5 px-4">Scrap & Weight</th>
                   <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4 text-right">Action</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60 font-sans">
                 {loadingPickups ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-slate-400 dark:text-slate-500">
                       <div className="flex items-center justify-center gap-2">
                         <RefreshCw className="w-4 h-4 animate-spin text-slate-400" />
                         <span>Loading live pickups from database...</span>
@@ -773,7 +903,7 @@ export default function AdminDashboardPage() {
                   </tr>
                 ) : filteredPickups.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-slate-400 dark:text-slate-500">
                       <p className="font-semibold text-slate-700 dark:text-slate-300">No pickup requests found</p>
                       <p className="text-[11px]">
                         Try adjusting your search query, status tab, or city filter.
@@ -790,7 +920,7 @@ export default function AdminDashboardPage() {
                         key={item.id}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/25 transition-colors"
                       >
-                        {/* Booking ID & Date */}
+                        {/* Booking ID & Date / Slot */}
                         <td className="py-3 px-4 align-top">
                           <div className="font-mono font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                             <span>#{item.id.slice(-6).toUpperCase()}</span>
@@ -803,11 +933,16 @@ export default function AdminDashboardPage() {
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                             <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                            <span>{formatDateDisplay(item.pickupDate)}</span>
+                            <span>{formatDateDisplay(item.scheduledDate || item.pickupDate)}</span>
                           </div>
+                          {item.timeSlot && (
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5 truncate max-w-[130px]">
+                              {item.timeSlot}
+                            </div>
+                          )}
                         </td>
 
-                        {/* Customer */}
+                        {/* Customer & UPI */}
                         <td className="py-3 px-4 align-top">
                           <div className="font-semibold text-slate-900 dark:text-white">
                             {item.customerName || "Customer"}
@@ -821,10 +956,83 @@ export default function AdminDashboardPage() {
                               +91 {item.customerPhone}
                             </a>
                           </div>
+                          {item.upiId ? (
+                            <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 truncate max-w-[140px]">
+                              UPI: {item.upiId}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              Spot UPI / Cash
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Collector / Partner */}
+                        <td className="py-3 px-4 align-top min-w-[160px]">
+                          {assigningCollectorId === item.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                placeholder="Collector name..."
+                                value={collectorInput}
+                                onChange={(e) => setCollectorInput(e.target.value)}
+                                className="w-full bg-slate-50 dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleAssignCollector(item.id, collectorInput)}
+                                className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                                title="Save Collector"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssigningCollectorId(null);
+                                  setCollectorInput("");
+                                }}
+                                className="p-1 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                                title="Cancel"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : item.collectorName ? (
+                            <div>
+                              <div className="flex items-center gap-1 text-xs font-medium text-slate-800 dark:text-slate-200">
+                                <Truck className="w-3 h-3 text-emerald-500 shrink-0" />
+                                <span className="truncate">{item.collectorName}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssigningCollectorId(item.id);
+                                  setCollectorInput(item.collectorName || "");
+                                }}
+                                className="text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline mt-0.5 cursor-pointer block"
+                              >
+                                Reassign
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAssigningCollectorId(item.id);
+                                setCollectorInput("");
+                              }}
+                              className="px-2 py-1 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer transition"
+                            >
+                              <UserCheck className="w-3 h-3 text-slate-500" />
+                              <span>Assign Partner</span>
+                            </button>
+                          )}
                         </td>
 
                         {/* Location */}
-                        <td className="py-3 px-4 align-top max-w-[200px]">
+                        <td className="py-3 px-4 align-top max-w-[180px]">
                           <div className="flex items-center gap-1.5">
                             <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                               {item.city || "Patna"}
@@ -841,10 +1049,15 @@ export default function AdminDashboardPage() {
                             <MapPin className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
                             <span className="truncate">{item.address}</span>
                           </div>
+                          {item.pincode && (
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                              PIN: {item.pincode}
+                            </div>
+                          )}
                         </td>
 
-                        {/* Scrap Details */}
-                        <td className="py-3 px-4 align-top max-w-[220px]">
+                        {/* Scrap Details & Weight */}
+                        <td className="py-3 px-4 align-top max-w-[200px]">
                           <div className="flex flex-wrap gap-1 mb-1">
                             {(item.scrapTypes || "Mixed Scrap")
                               .split(",")
@@ -857,9 +1070,15 @@ export default function AdminDashboardPage() {
                                 </span>
                               ))}
                           </div>
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                            {item.estimatedLoad || "< 20 kg"}
-                          </span>
+                          {item.actualWeightKg ? (
+                            <div className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {item.actualWeightKg} kg weighed
+                            </div>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                              Est: {item.estimatedWeightKg ? `${item.estimatedWeightKg} kg` : (item.estimatedLoad || "15 kg")}
+                            </span>
+                          )}
                         </td>
 
                         {/* Status Control Select */}
@@ -873,6 +1092,12 @@ export default function AdminDashboardPage() {
                             <option value="PENDING" className="bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200">
                               Pending
                             </option>
+                            <option value="ASSIGNED" className="bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200">
+                              Assigned
+                            </option>
+                            <option value="OUT_FOR_PICKUP" className="bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200">
+                              Out for Pickup
+                            </option>
                             <option value="CONFIRMED" className="bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200">
                               Confirmed
                             </option>
@@ -885,9 +1110,61 @@ export default function AdminDashboardPage() {
                           </select>
                         </td>
 
-                        {/* Action: Delete */}
+                        {/* Actions */}
                         <td className="py-3 px-4 align-top text-right">
-                          <div className="flex items-center justify-end gap-1">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Workflow Advance Buttons */}
+                            {currentStatus === "PENDING" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssigningCollectorId(item.id);
+                                  setCollectorInput("");
+                                }}
+                                className="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 text-[11px] font-semibold border border-blue-200 dark:border-blue-800 flex items-center gap-1 cursor-pointer transition"
+                                title="Assign Collector Partner"
+                              >
+                                <UserCheck className="w-3 h-3" />
+                                <span>Assign</span>
+                              </button>
+                            )}
+
+                            {currentStatus === "ASSIGNED" && (
+                              <button
+                                type="button"
+                                onClick={() => handleDispatchPickup(item.id)}
+                                className="px-2 py-1 rounded bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[11px] font-semibold border border-purple-200 dark:border-purple-800 flex items-center gap-1 cursor-pointer transition"
+                                title="Dispatch Out for Pickup"
+                              >
+                                <Send className="w-3 h-3" />
+                                <span>Dispatch</span>
+                              </button>
+                            )}
+
+                            {["OUT_FOR_PICKUP", "CONFIRMED", "ASSIGNED"].includes(currentStatus) && (
+                              <button
+                                type="button"
+                                onClick={() => setWeighmentPickup(item)}
+                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-xs flex items-center gap-1 cursor-pointer transition"
+                                title="Record Scale Weights & Execute UPI Payout"
+                              >
+                                <Scale className="w-3 h-3" />
+                                <span>Weigh & Pay</span>
+                              </button>
+                            )}
+
+                            {currentStatus === "COMPLETED" && (
+                              <button
+                                type="button"
+                                onClick={() => setWeighmentPickup(item)}
+                                className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] font-semibold border border-slate-200 dark:border-slate-700 flex items-center gap-1 cursor-pointer transition"
+                                title="View Weighment Receipt & UPI Settlement"
+                              >
+                                <IndianRupee className="w-3 h-3 text-emerald-500" />
+                                <span>₹{Math.round(item.totalPayoutInr || item.finalPayoutInr || 0)} Paid</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => setSelectedPickupDetails(item)}
@@ -1241,23 +1518,61 @@ export default function AdminDashboardPage() {
                 <span className="text-slate-500 dark:text-slate-400 block text-[11px] mb-1">Full Address</span>
                 <div className="p-2.5 rounded bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 font-mono text-slate-800 dark:text-slate-200 text-xs">
                   {selectedPickupDetails.address}
+                  {selectedPickupDetails.pincode && (
+                    <span className="block text-[11px] text-slate-400 mt-1">
+                      PIN Code: {selectedPickupDetails.pincode}
+                    </span>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Scheduled Date</span>
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Scheduled Slot</span>
                   <span className="font-mono text-slate-800 dark:text-slate-200">
-                    {formatDateDisplay(selectedPickupDetails.pickupDate)}
+                    {formatDateDisplay(selectedPickupDetails.scheduledDate || selectedPickupDetails.pickupDate)}
                   </span>
+                  {selectedPickupDetails.timeSlot && (
+                    <div className="text-[10px] text-slate-500">
+                      {selectedPickupDetails.timeSlot}
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Est. Load</span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {selectedPickupDetails.estimatedLoad}
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Collector / Partner</span>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                    {selectedPickupDetails.collectorName || "Unassigned"}
                   </span>
                 </div>
               </div>
+
+              {selectedPickupDetails.upiId && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Customer UPI ID</span>
+                  <span className="font-mono text-xs text-emerald-600 dark:text-emerald-400 font-bold">
+                    {selectedPickupDetails.upiId}
+                  </span>
+                </div>
+              )}
+
+              {selectedPickupDetails.totalPayoutInr ? (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center">
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Verified Payout</span>
+                    <span className="font-mono text-sm text-emerald-600 dark:text-emerald-400 font-bold">
+                      ₹{selectedPickupDetails.totalPayoutInr}
+                    </span>
+                  </div>
+                  {selectedPickupDetails.actualWeightKg && (
+                    <div className="text-right">
+                      <span className="text-slate-500 dark:text-slate-400 block text-[11px]">Actual Weight</span>
+                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {selectedPickupDetails.actualWeightKg} kg
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
 
             <button
@@ -1321,7 +1636,7 @@ export default function AdminDashboardPage() {
                   </label>
                   <select
                     value={newMaterialCategory}
-                    onChange={(e) => setNewMaterialCategory(e.target.value as any)}
+                    onChange={(e) => setNewMaterialCategory(e.target.value as RateItem["category"])}
                     className="w-full bg-slate-50 dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="Metal">Metal</option>
@@ -1338,7 +1653,7 @@ export default function AdminDashboardPage() {
                   </label>
                   <select
                     value={newMaterialUnit}
-                    onChange={(e) => setNewMaterialUnit(e.target.value as any)}
+                    onChange={(e) => setNewMaterialUnit(e.target.value as "kg" | "pcs")}
                     className="w-full bg-slate-50 dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-800 rounded-lg px-2.5 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="kg">Per Kilogram (/kg)</option>
@@ -1386,6 +1701,21 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* ========================================================= */}
+      {/* 4. VERIFY WEIGHT & UPI PAYOUT MODAL                       */}
+      {/* ========================================================= */}
+      <AdminWeighmentModal
+        isOpen={!!weighmentPickup}
+        pickup={weighmentPickup}
+        onClose={() => setWeighmentPickup(null)}
+        onSuccess={(updated) => {
+          setWeighmentPickup(null);
+          fetchPickups(false);
+          const shortId = `#KB-${(updated?.id || "").slice(-6).toUpperCase()}`;
+          showToast(`Weighment verified & UPI payout completed for ${shortId}!`, "success");
+        }}
+      />
 
       {/* Floating Toast Notification */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none select-none">

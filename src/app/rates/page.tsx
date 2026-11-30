@@ -69,7 +69,6 @@ function ScrapCardIcon({ item }: { item: RateItem }) {
   return (
     <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-[#111315] border border-neutral-800 flex items-center justify-center p-1 shrink-0 shadow-inner group-hover:scale-105 transition-transform overflow-hidden">
       {!hasError ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={imageSrc}
           alt={item.name}

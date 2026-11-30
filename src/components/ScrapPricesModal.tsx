@@ -40,7 +40,6 @@ function ScrapModalCardIcon({ item }: { item: ScrapRateItem }) {
   if (item.image && !hasError) {
     return (
       <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#111315] border border-neutral-800 flex items-center justify-center p-1 shrink-0 shadow-inner group-hover:scale-105 transition-transform overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={item.image}
           alt={item.name}

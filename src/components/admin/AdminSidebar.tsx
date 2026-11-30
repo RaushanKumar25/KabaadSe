@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
 import { useTheme } from "@/context/ThemeContext";
 import {
@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 
 export default function AdminSidebar() {
-  const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme, mounted } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -52,7 +51,7 @@ export default function AdminSidebar() {
           setPendingCount(data.summary.pending || 0);
         } else if (Array.isArray(data.pickups)) {
           const pending = data.pickups.filter(
-            (p: any) => (p.status || "").toUpperCase() === "PENDING"
+            (p: { status?: string }) => (p.status || "").toUpperCase() === "PENDING"
           ).length;
           setPendingCount(pending);
         }

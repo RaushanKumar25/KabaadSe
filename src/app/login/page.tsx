@@ -13,7 +13,6 @@ import {
   EyeOff,
   Loader2,
   AlertCircle,
-  CheckCircle2,
   User,
 } from "lucide-react";
 import { GoogleGIcon } from "@/components/icons/google-icon";
@@ -109,6 +108,7 @@ function LoginFormContent() {
   const handleGoogleClick = () => {
     setIsGoogleLoading(true);
     setErrorMessage(null);
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/api/auth/google";
   };
 

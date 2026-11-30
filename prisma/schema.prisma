@@ -52,19 +52,32 @@ model Customer {
 }
 
 model PickupRequest {
-  id             String    @id @default(uuid())
-  customerId     String?
-  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  customerName   String
-  customerPhone  String
-  city           String    @default("Patna")
-  locality       String
-  address        String
-  pickupDate     DateTime
-  estimatedLoad  String
-  scrapTypes     String    @default("Mixed Scrap")
-  status         String    @default("PENDING")
-  actualWeightKg Float?
-  finalPayoutInr Float?
-  createdAt      DateTime  @default(now())
+  id                String    @id @default(uuid())
+  customerId        String?
+  userId            String?
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName      String
+  customerPhone     String
+  city              String    @default("Patna")
+  locality          String    @default("")
+  address           String
+  pincode           String    @default("800001")
+  scheduledDate     DateTime  @default(now())
+  pickupDate        DateTime  @default(now())
+  timeSlot          String    @default("10:00 AM - 01:00 PM")
+  estimatedLoad     String    @default("< 20 kg")
+  estimatedWeightKg Float     @default(15.0)
+  scrapTypes        String    @default("Mixed Scrap")
+  items             Json?
+  status            String    @default("PENDING")
+  collectorName     String?
+  actualWeightKg    Float?
+  totalPayoutInr    Float?
+  finalPayoutInr    Float?
+  finalBreakdown    Json?
+  upiId             String?
+  payoutStatus      String?   @default("PENDING")
+  payoutRef         String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt @default(now())
 }

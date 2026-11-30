@@ -19,9 +19,7 @@ import {
   Phone,
   Mail,
   MapPin,
-  CheckCircle2,
   LogIn,
-  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GoogleGIcon } from "@/components/icons/google-icon";
@@ -390,6 +388,7 @@ export default function AdminAuthModal({
           <button
             type="button"
             onClick={() => {
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
               window.location.href = "/api/auth/google";
             }}
             className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition cursor-pointer shadow-xs active:scale-[0.99]"

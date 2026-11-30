@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ChevronLeft,
@@ -8,8 +8,6 @@ import {
   X,
   ArrowRight,
   Recycle,
-  Sparkles,
-  Info,
   Pause,
   Play,
   CheckCircle2,

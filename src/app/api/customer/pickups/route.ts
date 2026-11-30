@@ -3,6 +3,7 @@ import { prisma, withDbTimeout } from "@/lib/prisma";
 import { verifyCustomerSessionToken, CUSTOMER_SESSION_COOKIE } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,36 +20,52 @@ export async function GET(request: NextRequest) {
     const customerId = session.customer.id;
     const customerPhone = session.customer.phone;
 
-    // Fetch all pickups belonging to this customer (by customerId or matched customerPhone)
+    // Fetch all pickups belonging to this customer
     const pickups = await withDbTimeout(
       prisma.pickupRequest.findMany({
         where: {
           OR: [
             { customerId },
+            { userId: customerId },
             ...(customerPhone ? [{ customerPhone }] : []),
           ],
         },
         orderBy: {
           createdAt: "desc",
         },
-      })
+      }),
+      15000
     );
 
     // Format pickup date strings and numeric fields for clean UI display
     const formattedPickups = pickups.map((p) => ({
       id: p.id,
+      customerId: p.customerId || p.userId,
+      userId: p.userId || p.customerId,
       customerName: p.customerName,
       customerPhone: p.customerPhone,
       city: p.city,
       locality: p.locality,
       address: p.address,
-      pickupDate: p.pickupDate.toISOString().split("T")[0],
+      pincode: p.pincode,
+      scheduledDate: (p.scheduledDate || p.pickupDate).toISOString(),
+      pickupDate: (p.scheduledDate || p.pickupDate).toISOString().split("T")[0],
+      timeSlot: p.timeSlot || "10:00 AM - 01:00 PM",
+      estimatedWeightKg: p.estimatedWeightKg,
       estimatedLoad: p.estimatedLoad,
       scrapTypes: p.scrapTypes,
+      items: p.items,
       status: (p.status || "PENDING").toUpperCase(),
+      collectorName: p.collectorName,
       actualWeightKg: p.actualWeightKg,
-      finalPayoutInr: p.finalPayoutInr,
+      totalPayoutInr: p.totalPayoutInr || p.finalPayoutInr,
+      finalPayoutInr: p.finalPayoutInr || p.totalPayoutInr,
+      finalBreakdown: p.finalBreakdown,
+      upiId: p.upiId,
+      payoutRef: p.payoutRef,
+      payoutStatus: p.payoutStatus,
       createdAt: p.createdAt.toISOString(),
+      updatedAt: p.updatedAt.toISOString(),
     }));
 
     return NextResponse.json(
@@ -73,4 +90,3 @@ export async function GET(request: NextRequest) {
     );
   }
 }
-

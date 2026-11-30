@@ -4,7 +4,6 @@ import {
   updateRatePrice,
   addCustomMaterial,
   getAdminCitiesList,
-  ManagedRateItem,
 } from "@/lib/rateStore";
 
 export const dynamic = "force-dynamic";

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbTimeout } from "@/lib/prisma";
-import { deletePickup, updatePickupStatus } from "@/lib/pickupStore";
+import { deletePickup } from "@/lib/pickupStore";
 import {
   ADMIN_SESSION_COOKIE,
   verifyAdminSessionToken,
@@ -43,7 +43,7 @@ export async function DELETE(
     // If customer, verify ownership and pending status
     if (!adminSession.valid && customerSession.valid && customerSession.customer) {
       const existing = await withDbTimeout(
-        prisma.pickup.findUnique({
+        prisma.pickupRequest.findUnique({
           where: { id },
         })
       );
@@ -51,6 +51,7 @@ export async function DELETE(
       if (
         !existing ||
         (existing.customerId !== customerSession.customer.id &&
+          existing.userId !== customerSession.customer.id &&
           existing.customerPhone !== customerSession.customer.phone)
       ) {
         return NextResponse.json(
@@ -70,23 +71,21 @@ export async function DELETE(
       }
     }
 
-    // 1. Delete from PostgreSQL via prisma.pickup.delete()
+    // 1. Delete from PostgreSQL
     let dbSuccess = false;
     try {
       await withDbTimeout(
-        prisma.pickup.delete({
+        prisma.pickupRequest.delete({
           where: { id },
         }),
         15000
       );
       dbSuccess = true;
     } catch (dbErr: any) {
-      console.warn(
-        `Prisma delete on PostgreSQL for ID ${id} (${dbErr?.code || dbErr?.message})`
-      );
+      console.warn(`Prisma delete for ID ${id}: ${dbErr?.message}`);
     }
 
-    // 2. Also ensure deleted from local fallback store
+    // 2. Local fallback cleanup
     await deletePickup(id);
 
     return NextResponse.json({
@@ -146,18 +145,31 @@ export async function PATCH(
       );
     }
 
-    const { status, pickupDate, actualWeightKg, finalPayoutInr } = body || {};
+    const {
+      status,
+      pickupDate,
+      scheduledDate,
+      timeSlot,
+      collectorName,
+      actualWeightKg,
+      totalPayoutInr,
+      finalPayoutInr,
+      finalBreakdown,
+      upiId,
+      payoutRef,
+      payoutStatus,
+    } = body || {};
 
     // Retrieve existing record to check ownership & rules
     let existingPickup: any = null;
     try {
       existingPickup = await withDbTimeout(
-        prisma.pickup.findUnique({
+        prisma.pickupRequest.findUnique({
           where: { id },
         })
       );
     } catch (dbErr: any) {
-      console.warn(`Could not fetch existing pickup ${id} from DB:`, dbErr?.message);
+      console.warn(`Could not fetch existing pickup ${id}:`, dbErr?.message);
     }
 
     // Customer-specific security & authorization
@@ -167,6 +179,7 @@ export async function PATCH(
       if (
         existingPickup &&
         existingPickup.customerId !== cust.id &&
+        existingPickup.userId !== cust.id &&
         existingPickup.customerPhone !== cust.phone
       ) {
         return NextResponse.json(
@@ -176,7 +189,7 @@ export async function PATCH(
       }
 
       // Customer can only cancel or reschedule pending bookings
-      if (existingPickup && !["PENDING", "CONFIRMED"].includes(existingPickup.status)) {
+      if (existingPickup && !["PENDING", "ASSIGNED"].includes(existingPickup.status)) {
         return NextResponse.json(
           {
             success: false,
@@ -200,86 +213,74 @@ export async function PATCH(
     // Construct update data
     const updateData: Record<string, any> = {};
 
-    if (status) {
-      const VALID_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"];
-      const normalizedStatus = status.toUpperCase();
-      if (!VALID_STATUSES.includes(normalizedStatus)) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}`,
-          },
-          { status: 400 }
-        );
-      }
-      updateData.status = normalizedStatus;
+    if (status !== undefined) {
+      updateData.status = String(status).toUpperCase();
     }
 
-    if (pickupDate) {
-      const parsedDate = new Date(pickupDate);
-      if (isNaN(parsedDate.getTime())) {
-        return NextResponse.json(
-          { success: false, error: "Invalid pickupDate format." },
-          { status: 400 }
-        );
-      }
-      updateData.pickupDate = parsedDate;
-    }
-
-    // Admin-only fields
-    if (adminSession.valid) {
-      if (typeof actualWeightKg === "number") {
-        updateData.actualWeightKg = actualWeightKg;
-      }
-      if (typeof finalPayoutInr === "number") {
-        updateData.finalPayoutInr = finalPayoutInr;
+    const targetDate = scheduledDate || pickupDate;
+    if (targetDate) {
+      const parsedDate = new Date(targetDate);
+      if (!isNaN(parsedDate.getTime())) {
+        updateData.scheduledDate = parsedDate;
+        updateData.pickupDate = parsedDate;
       }
     }
 
-    if (Object.keys(updateData).length === 0) {
-      return NextResponse.json(
-        { success: false, error: "No valid fields provided to update." },
-        { status: 400 }
-      );
+    if (timeSlot !== undefined) {
+      updateData.timeSlot = String(timeSlot).trim();
     }
 
-    // 1. Update in PostgreSQL
-    let dbRecord;
-    try {
-      dbRecord = await withDbTimeout(
-        prisma.pickup.update({
-          where: { id },
-          data: updateData,
-        }),
-        15000
-      );
-    } catch (dbErr: any) {
-      console.warn(
-        `Prisma update on PostgreSQL for ID ${id} (${dbErr?.code || dbErr?.message})`
-      );
+    if (collectorName !== undefined) {
+      updateData.collectorName = collectorName ? String(collectorName).trim() : null;
     }
 
-    // 2. Update local fallback store if status changed
-    let storeRecord = null;
-    if (updateData.status) {
-      storeRecord = await updatePickupStatus(id, updateData.status);
+    if (actualWeightKg !== undefined) {
+      const weight = Number(actualWeightKg);
+      updateData.actualWeightKg = isNaN(weight) ? null : weight;
     }
+
+    const resolvedPayout = totalPayoutInr !== undefined ? totalPayoutInr : finalPayoutInr;
+    if (resolvedPayout !== undefined) {
+      const payout = Number(resolvedPayout);
+      updateData.totalPayoutInr = isNaN(payout) ? null : payout;
+      updateData.finalPayoutInr = isNaN(payout) ? null : payout;
+    }
+
+    if (finalBreakdown !== undefined) {
+      updateData.finalBreakdown = finalBreakdown;
+    }
+
+    if (upiId !== undefined) {
+      updateData.upiId = upiId ? String(upiId).trim() : null;
+    }
+
+    if (payoutRef !== undefined) {
+      updateData.payoutRef = payoutRef ? String(payoutRef).trim() : null;
+    }
+
+    if (payoutStatus !== undefined) {
+      updateData.payoutStatus = String(payoutStatus).toUpperCase();
+    }
+
+    const updatedPickup = await withDbTimeout(
+      prisma.pickupRequest.update({
+        where: { id },
+        data: updateData,
+      }),
+      15000
+    );
 
     return NextResponse.json({
       success: true,
-      pickup: dbRecord || storeRecord || { id, ...updateData },
-      message: updateData.status === "CANCELLED"
-        ? "Pickup cancelled successfully."
-        : updateData.pickupDate
-        ? "Pickup slot rescheduled successfully."
-        : "Pickup updated successfully.",
+      pickup: updatedPickup,
+      message: `Pickup ${id} successfully updated.`,
     });
   } catch (error: any) {
     console.error("PATCH /api/pickups/[id] error:", error);
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || "Failed to update pickup request.",
+        error: error?.message || "Failed to update pickup booking.",
       },
       { status: 500 }
     );

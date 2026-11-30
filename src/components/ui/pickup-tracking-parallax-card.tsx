@@ -5,15 +5,10 @@ import Image from "next/image";
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import {
   Calendar,
-  Package,
   Scale,
-  Sparkles,
   ArrowUpRight,
   ShieldCheck,
-  CheckCircle2,
-  Clock,
   Truck,
-  IndianRupee,
 } from "lucide-react";
 
 export interface PickupTrackingParallaxCardProps {
@@ -56,7 +51,6 @@ export function PickupTrackingParallaxCard({
   badgeLabel,
 }: PickupTrackingParallaxCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [isHovered, setIsHovered] = useState(false);
   const [spotlightPos, setSpotlightPos] = useState({ x: 50, y: 50 });
 
   // 3D Tilt Spring Physics
@@ -89,12 +83,9 @@ export function PickupTrackingParallaxCard({
     });
   };
 
-  const handleMouseEnter = () => {
-    setIsHovered(true);
-  };
+  const handleMouseEnter = () => {};
 
   const handleMouseLeave = () => {
-    setIsHovered(false);
     x.set(0);
     y.set(0);
     setSpotlightPos({ x: 50, y: 50 });

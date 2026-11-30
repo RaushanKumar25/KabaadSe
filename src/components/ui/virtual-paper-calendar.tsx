@@ -6,10 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Calendar as CalendarIcon,
-  Truck,
   Plus,
-  CheckCircle2,
-  Clock,
   ArrowRight,
 } from "lucide-react";
 

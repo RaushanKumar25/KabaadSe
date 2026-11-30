@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import prisma, { withDbTimeout } from "@/lib/prisma";
-import { SCRAP_ITEMS_DATA, CITIES_LIST, normalizeCityName } from "@/lib/scrapRatesData";
+import { SCRAP_ITEMS_DATA, normalizeCityName } from "@/lib/scrapRatesData";
 
 export interface ManagedRateItem {
   id: string;
