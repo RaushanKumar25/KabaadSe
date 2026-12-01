@@ -21,7 +21,7 @@ import { useNavigationTransition } from "@/context/NavigationTransitionContext";
 import BrandLogo from "@/components/BrandLogo";
 import Footer from "@/components/Footer";
 import CityTransitionSplash from "@/components/CityTransitionSplash";
-import PickupBookingModal from "@/components/PickupBookingModal";
+import { navigateToSellScrap } from "@/lib/sellScrapNav";
 import {
   CITIES_LIST,
   CityName,
@@ -199,7 +199,10 @@ function RatesPageContent() {
   const [selectedLocality, setSelectedLocality] = useState<string | null>(null);
   const [localityDropdownOpen, setLocalityDropdownOpen] = useState(false);
   const [localitySearchQuery, setLocalitySearchQuery] = useState("");
-  const [pickupModalOpen, setPickupModalOpen] = useState(false);
+
+  const handleSellScrap = () => {
+    navigateToSellScrap(router);
+  };
 
   const cityDropdownRef = useRef<HTMLDivElement>(null);
   const localityDropdownRef = useRef<HTMLDivElement>(null);
@@ -322,7 +325,7 @@ function RatesPageContent() {
             {/* Sell Scrap CTA */}
             <button
               type="button"
-              onClick={() => setPickupModalOpen(true)}
+              onClick={handleSellScrap}
               className="px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-full bg-[#5EDC1F] hover:bg-[#52c41b] text-black transition cursor-pointer flex items-center justify-center whitespace-nowrap shadow-sm hover:scale-[1.02] active:scale-[0.98]"
             >
               Sell Scrap
@@ -795,7 +798,7 @@ function RatesPageContent() {
 
               <button
                 type="button"
-                onClick={() => setPickupModalOpen(true)}
+                onClick={handleSellScrap}
                 className="px-4 py-2 rounded-full bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-bold text-xs transition cursor-pointer self-start sm:self-auto shrink-0 shadow-sm hover:scale-[1.02] active:scale-[0.98]"
               >
                 Schedule Doorstep Pickup
@@ -838,16 +841,8 @@ function RatesPageContent() {
         </main>
       )}
 
-      {/* Doorstep Pickup Booking Modal */}
-      <PickupBookingModal
-        isOpen={pickupModalOpen}
-        onClose={() => setPickupModalOpen(false)}
-        defaultCity={selectedCity}
-        defaultLocality={selectedLocality || ""}
-      />
-
       {/* FOOTER */}
-      <Footer />
+      <Footer onOpenSellModal={handleSellScrap} />
     </div>
   );
 }

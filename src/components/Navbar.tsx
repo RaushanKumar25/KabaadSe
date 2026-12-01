@@ -2,9 +2,11 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import BrandLogo from "./BrandLogo";
 import { useNavigationTransition } from "@/context/NavigationTransitionContext";
 import { useTheme } from "@/context/ThemeContext";
+import { navigateToSellScrap } from "@/lib/sellScrapNav";
 import ServiceInquiryModal, {
   ServiceDetail,
   SERVICES_DATA,
@@ -30,6 +32,7 @@ export default function Navbar({
   onOpenSellModal,
   alwaysVisible = false,
 }: NavbarProps) {
+  const router = useRouter();
   const { triggerTransition } = useNavigationTransition();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
@@ -38,6 +41,7 @@ export default function Navbar({
   const [selectedService, setSelectedService] = useState<ServiceDetail | null>(null);
   const [isVisible, setIsVisible] = useState(true);
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
   // Check customer session
   useEffect(() => {
@@ -54,6 +58,8 @@ export default function Navbar({
         }
       } catch {
         if (!isCancelled) setCustomer(null);
+      } finally {
+        if (!isCancelled) setAuthChecked(true);
       }
     }
     checkCustomerAuth();
@@ -61,6 +67,14 @@ export default function Navbar({
       isCancelled = true;
     };
   }, []);
+
+  const handleSellScrapClick = () => {
+    if (onOpenSellModal) {
+      onOpenSellModal();
+      return;
+    }
+    navigateToSellScrap(router, authChecked ? customer : "unknown");
+  };
 
   const servicesMenuRef = useRef<HTMLDivElement>(null);
   const servicesBtnRef = useRef<HTMLButtonElement>(null);
@@ -278,7 +292,7 @@ export default function Navbar({
           {/* Pill button 2: Sell Scrap (Sole Primary Neon-Lime CTA) */}
           <button
             type="button"
-            onClick={onOpenSellModal}
+            onClick={handleSellScrapClick}
             className="h-10 px-5 py-2 text-sm font-bold rounded-full bg-[#65E817] hover:bg-[#58d012] text-slate-950 transition cursor-pointer flex items-center justify-center whitespace-nowrap shadow-md hover:scale-[1.02] active:scale-[0.98]"
           >
             Sell Scrap
@@ -321,7 +335,7 @@ export default function Navbar({
           {/* Mobile Sell Scrap CTA */}
           <button
             type="button"
-            onClick={onOpenSellModal}
+            onClick={handleSellScrapClick}
             className="inline-flex items-center justify-center rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-3 py-1.5 text-xs shadow-xs cursor-pointer active:scale-95 transition-transform"
           >
             Sell Scrap
@@ -827,7 +841,7 @@ export default function Navbar({
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                onOpenSellModal?.();
+                handleSellScrapClick();
               }}
               className="w-full text-center rounded-full bg-[#65E817] hover:bg-[#58d012] text-slate-950 font-bold py-3 text-sm shadow-md transition-colors cursor-pointer"
             >

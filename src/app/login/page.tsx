@@ -16,10 +16,15 @@ import {
   User,
 } from "lucide-react";
 import { GoogleGIcon } from "@/components/icons/google-icon";
+import { sanitizeCallbackUrl } from "@/lib/sellScrapNav";
 
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const safeCallbackUrl = sanitizeCallbackUrl(
+    searchParams.get("callbackUrl"),
+    "/dashboard"
+  );
 
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [identifier, setIdentifier] = useState("");
@@ -97,7 +102,7 @@ function LoginFormContent() {
         }
       }
 
-      router.push("/dashboard");
+      router.push(safeCallbackUrl);
       router.refresh();
     } catch {
       setErrorMessage("Network error. Please check your connection and try again.");
@@ -108,8 +113,11 @@ function LoginFormContent() {
   const handleGoogleClick = () => {
     setIsGoogleLoading(true);
     setErrorMessage(null);
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = "/api/auth/google";
+    const googleAuthPath =
+      safeCallbackUrl !== "/dashboard"
+        ? `/api/auth/google?callbackUrl=${encodeURIComponent(safeCallbackUrl)}`
+        : "/api/auth/google";
+    window.location.href = googleAuthPath;
   };
 
   return (

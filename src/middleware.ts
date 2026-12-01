@@ -15,9 +15,10 @@ export async function middleware(request: NextRequest) {
     const customerSession = await verifyCustomerSessionToken(customerCookie);
 
     if (!customerSession.valid) {
-      const redirectUrl = new URL("/", request.url);
-      redirectUrl.searchParams.set("auth", "customer");
-      return NextResponse.redirect(redirectUrl);
+      const targetPath = `${pathname}${request.nextUrl.search || ""}`;
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set("callbackUrl", targetPath);
+      return NextResponse.redirect(loginUrl);
     }
 
     return NextResponse.next();
@@ -76,9 +77,11 @@ export async function middleware(request: NextRequest) {
     }
 
     if (method === "GET") {
-      if (!session.valid) {
+      const customerCookie = request.cookies.get(CUSTOMER_SESSION_COOKIE)?.value;
+      const customerSession = await verifyCustomerSessionToken(customerCookie);
+      if (!session.valid && !customerSession.valid) {
         return NextResponse.json(
-          { success: false, error: "Unauthorized. Admin session required." },
+          { success: false, error: "Unauthorized. Valid session required." },
           { status: 401 }
         );
       }

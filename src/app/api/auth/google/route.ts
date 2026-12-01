@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { sanitizeCallbackUrl } from "@/lib/sellScrapNav";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,21 @@ export async function GET(request: NextRequest) {
     response.cookies.set({
       name: "kabaadse_oauth_state",
       value: state,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 600,
+    });
+
+    // Preserve post-login callbackUrl across Google OAuth redirect
+    const callbackUrl = sanitizeCallbackUrl(
+      request.nextUrl.searchParams.get("callbackUrl"),
+      "/dashboard"
+    );
+    response.cookies.set({
+      name: "kabaadse_oauth_callback",
+      value: callbackUrl,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",

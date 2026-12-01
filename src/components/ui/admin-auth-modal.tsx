@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GoogleGIcon } from "@/components/icons/google-icon";
+import { sanitizeCallbackUrl } from "@/lib/sellScrapNav";
 
 interface AdminAuthModalProps {
   defaultOpen?: boolean;
@@ -68,6 +69,12 @@ export default function AdminAuthModal({
   // Common submission states
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const getCallbackDestination = () => {
+    if (typeof window === "undefined") return "/dashboard";
+    const params = new URLSearchParams(window.location.search);
+    return sanitizeCallbackUrl(params.get("callbackUrl"), "/dashboard");
+  };
 
   // SSR hydration safety for createPortal
   useEffect(() => {
@@ -157,7 +164,7 @@ export default function AdminAuthModal({
       if (onSuccess) {
         onSuccess();
       } else {
-        router.push("/dashboard");
+        router.push(getCallbackDestination());
         router.refresh();
       }
     } catch {
@@ -219,7 +226,7 @@ export default function AdminAuthModal({
       if (onSuccess) {
         onSuccess();
       } else {
-        router.push("/dashboard");
+        router.push(getCallbackDestination());
         router.refresh();
       }
     } catch {
@@ -388,8 +395,12 @@ export default function AdminAuthModal({
           <button
             type="button"
             onClick={() => {
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-              window.location.href = "/api/auth/google";
+              const dest = getCallbackDestination();
+              const googlePath =
+                dest !== "/dashboard"
+                  ? `/api/auth/google?callbackUrl=${encodeURIComponent(dest)}`
+                  : "/api/auth/google";
+              window.location.href = googlePath;
             }}
             className="w-full h-11 rounded-full bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition cursor-pointer shadow-xs active:scale-[0.99]"
           >
@@ -617,28 +628,6 @@ export default function AdminAuthModal({
               </p>
             </form>
           )}
-
-          {/* Guest Booking Helper */}
-          <div className="pt-2.5 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                const sellButton = document.querySelector<HTMLButtonElement>(
-                  'header button:has-text("Sell Scrap"), [data-action="sell-scrap"]'
-                );
-                if (sellButton) {
-                  sellButton.click();
-                } else {
-                  router.push("/#sell-scrap");
-                }
-              }}
-              className="w-full py-2 px-3 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <span>Book Scrap Pickup (No Account Required)</span>
-              <ArrowRight className="w-3 h-3 text-slate-400" />
-            </button>
-          </div>
         </div>
       )}
 

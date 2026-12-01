@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import BrandLogo from "@/components/BrandLogo";
 import PickupBookingModal from "@/components/PickupBookingModal";
@@ -123,6 +123,25 @@ const STATUS_CONFIGS: Record<
   },
 };
 
+function BookingQuerySync({
+  loading,
+  onTriggerBook,
+}: {
+  loading: boolean;
+  onTriggerBook: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const shouldOpenBooking = searchParams.get("book") === "true";
+
+  useEffect(() => {
+    if (!loading && shouldOpenBooking) {
+      onTriggerBook();
+    }
+  }, [loading, shouldOpenBooking, onTriggerBook]);
+
+  return null;
+}
+
 export default function CustomerDashboardPage() {
   const router = useRouter();
   const { theme, toggleTheme, mounted } = useTheme();
@@ -147,9 +166,10 @@ export default function CustomerDashboardPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Address & UPI inline edit state
+  // Address, Pincode & UPI inline edit state
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [editAddressText, setEditAddressText] = useState("");
+  const [customerPincode, setCustomerPincode] = useState("");
   const [customerUpiId, setCustomerUpiId] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
@@ -159,15 +179,37 @@ export default function CustomerDashboardPage() {
   const [preselectedDate, setPreselectedDate] = useState("");
   const [preselectedCategory, setPreselectedCategory] = useState("");
 
+  const clearBookQueryParam = useCallback(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has("book")) {
+        params.delete("book");
+        const nextQuery = params.toString();
+        router.replace(nextQuery ? `/dashboard?${nextQuery}` : "/dashboard", {
+          scroll: false,
+        });
+      }
+    }
+  }, [router]);
+
+  const handleOpenBookingFromQuery = useCallback(() => {
+    setPreselectedDate("");
+    setPreselectedCategory("");
+    setIsBookingModalOpen(true);
+  }, []);
+
   // Customer Profile Photo State
   const [customerPhoto, setCustomerPhoto] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load Saved Photo and UPI from localStorage on client
+  // Load Saved Photo, Pincode and UPI from localStorage on client
   useEffect(() => {
     if (typeof window !== "undefined") {
       const savedUpi = localStorage.getItem("kabaadse_customer_upi");
       if (savedUpi) setCustomerUpiId(savedUpi);
+
+      const savedPin = localStorage.getItem("kabaadse_customer_pincode");
+      if (savedPin) setCustomerPincode(savedPin);
 
       const key = customer?.id ? `kabaadse_photo_${customer.id}` : "kabaadse_customer_photo";
       const savedPhoto = localStorage.getItem(key) || localStorage.getItem("kabaadse_customer_photo");
@@ -233,17 +275,38 @@ export default function CustomerDashboardPage() {
       const meData = await meRes.json();
 
       if (!meRes.ok || !meData.success || !meData.customer) {
-        router.push("/?auth=customer");
+        const currentTarget =
+          typeof window !== "undefined"
+            ? `${window.location.pathname}${window.location.search}`
+            : "/dashboard";
+        router.push(`/login?callbackUrl=${encodeURIComponent(currentTarget)}`);
         return;
       }
       setCustomer(meData.customer);
-      setEditAddressText(meData.customer.defaultAddress || "");
+      const dbAddr = meData.customer.defaultAddress || "";
+      setEditAddressText(dbAddr);
 
       const pickupsRes = await fetch("/api/customer/pickups", { cache: "no-store" });
       const pickupsData = await pickupsRes.json();
 
       if (pickupsRes.ok && pickupsData.success && Array.isArray(pickupsData.pickups)) {
-        setPickups(pickupsData.pickups);
+        const loadedPickups: CustomerPickup[] = pickupsData.pickups;
+        setPickups(loadedPickups);
+
+        // Hydrate saved pincode & UPI from latest pickup if not explicitly stored locally yet
+        const latestWithPin = loadedPickups.find((p) => p.pincode && p.pincode.trim());
+        const latestWithUpi = loadedPickups.find((p) => p.upiId && p.upiId.trim());
+        if (typeof window !== "undefined") {
+          if (!localStorage.getItem("kabaadse_customer_pincode") && latestWithPin?.pincode) {
+            setCustomerPincode(latestWithPin.pincode);
+          } else if (!localStorage.getItem("kabaadse_customer_pincode") && dbAddr) {
+            const matchedPin = dbAddr.match(/\b[1-9]\d{5}\b/)?.[0];
+            if (matchedPin) setCustomerPincode(matchedPin);
+          }
+          if (!localStorage.getItem("kabaadse_customer_upi") && latestWithUpi?.upiId) {
+            setCustomerUpiId(latestWithUpi.upiId);
+          }
+        }
       }
     } catch (err) {
       console.error("Dashboard data load error:", err);
@@ -329,7 +392,9 @@ export default function CustomerDashboardPage() {
   const filteredPickups = useMemo(() => {
     if (statusFilter === "ALL") return pickups;
     if (statusFilter === "ACTIVE")
-      return pickups.filter((p) => ["PENDING", "CONFIRMED"].includes(p.status));
+      return pickups.filter((p) =>
+        ["PENDING", "ASSIGNED", "OUT_FOR_PICKUP", "CONFIRMED"].includes(p.status)
+      );
     if (statusFilter === "COMPLETED")
       return pickups.filter((p) => p.status === "COMPLETED");
     if (statusFilter === "CANCELLED")
@@ -337,7 +402,25 @@ export default function CustomerDashboardPage() {
     return pickups;
   }, [pickups, statusFilter]);
 
-  // Handle Save Address & UPI Profile
+  // Derived defaults for the unified booking modal (pre-filled from profile & latest settings)
+  const resolvedBookingDefaults = useMemo(() => {
+    const latestWithAddr = pickups.find((p) => p.address && p.address.trim());
+    const latestWithPin = pickups.find((p) => p.pincode && p.pincode.trim());
+    const latestWithUpi = pickups.find((p) => p.upiId && p.upiId.trim());
+    const latestWithPhone = pickups.find((p) => p.customerPhone && p.customerPhone.trim());
+
+    const addr = (customer?.defaultAddress || latestWithAddr?.address || "").trim();
+    const extractedPin = addr.match(/\b[1-9]\d{5}\b/)?.[0] || "";
+    const pin = (customerPincode || latestWithPin?.pincode || extractedPin || "800001").trim();
+    const upi = (customerUpiId || latestWithUpi?.upiId || "").trim();
+    const phone = (customer?.phone || latestWithPhone?.customerPhone || "").trim();
+    const city = (latestWithAddr?.city || "Patna").trim();
+    const locality = (latestWithAddr?.locality || "").trim();
+
+    return { addr, pin, upi, phone, city, locality };
+  }, [customer, pickups, customerPincode, customerUpiId]);
+
+  // Handle Save Address, Pincode & UPI Profile
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingProfile(true);
@@ -355,6 +438,8 @@ export default function CustomerDashboardPage() {
         }
         if (typeof window !== "undefined") {
           localStorage.setItem("kabaadse_customer_upi", customerUpiId.trim());
+          localStorage.setItem("kabaadse_customer_pincode", customerPincode.trim());
+          localStorage.setItem("kabaadse_customer_address", editAddressText.trim());
         }
         setIsEditingAddress(false);
         setProfileSuccessMsg("Saved address & payout settings!");
@@ -459,6 +544,12 @@ export default function CustomerDashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#07090E] text-slate-900 dark:text-slate-100 font-sans selection:bg-emerald-500 selection:text-slate-950 transition-colors duration-200">
+      <Suspense fallback={null}>
+        <BookingQuerySync
+          loading={loading}
+          onTriggerBook={handleOpenBookingFromQuery}
+        />
+      </Suspense>
       {/* =========================================================
           LEFT SIDEBAR RAIL (PADHEGA STYLE: AIRY, CLEAN, SPACIOUS)
           ========================================================= */}
@@ -1058,17 +1149,35 @@ export default function CustomerDashboardPage() {
                       />
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                        Instant UPI ID (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={customerUpiId}
-                        onChange={(e) => setCustomerUpiId(e.target.value)}
-                        placeholder="e.g. mobile@upi or name@okaxis"
-                        className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                          Default Pincode
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={customerPincode}
+                          onChange={(e) =>
+                            setCustomerPincode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                          }
+                          placeholder="e.g. 800001"
+                          className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 font-mono text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                          Instant UPI ID (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={customerUpiId}
+                          onChange={(e) => setCustomerUpiId(e.target.value)}
+                          placeholder="e.g. mobile@upi or name@okaxis"
+                          className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500"
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
@@ -1095,9 +1204,16 @@ export default function CustomerDashboardPage() {
                 ) : (
                   <div className="space-y-3 text-xs">
                     <div className="p-3.5 rounded-none bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800/80">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block mb-1">
-                        Saved Location
-                      </span>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                          Saved Location
+                        </span>
+                        {resolvedBookingDefaults.pin && (
+                          <span className="text-[10px] font-mono font-semibold text-slate-500 dark:text-zinc-400">
+                            PIN: {resolvedBookingDefaults.pin}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-slate-800 dark:text-zinc-200 font-medium">
                         {customer?.defaultAddress || (
                           <span className="text-slate-400 dark:text-zinc-500 italic">
@@ -1765,12 +1881,20 @@ export default function CustomerDashboardPage() {
           setIsBookingModalOpen(false);
           setPreselectedDate("");
           setPreselectedCategory("");
+          clearBookQueryParam();
           fetchData();
         }}
         onSuccess={() => {
+          clearBookQueryParam();
           fetchData();
         }}
-        defaultCity={customer?.defaultAddress ? undefined : "Patna"}
+        defaultName={customer?.name || ""}
+        defaultPhone={resolvedBookingDefaults.phone}
+        defaultAddress={resolvedBookingDefaults.addr}
+        defaultPincode={resolvedBookingDefaults.pin}
+        defaultUpiId={resolvedBookingDefaults.upi}
+        defaultCity={resolvedBookingDefaults.city}
+        defaultLocality={resolvedBookingDefaults.locality}
         defaultPickupDate={preselectedDate}
         defaultCategory={preselectedCategory}
       />

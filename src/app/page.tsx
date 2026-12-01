@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import CircularEconomy from "@/components/CircularEconomy";
 import ServicesSection from "@/components/ServicesSection";
@@ -10,8 +11,8 @@ import HowItWorks from "@/components/HowItWorks";
 import ImpactSection from "@/components/ImpactSection";
 import ContactSection from "@/components/ContactSection";
 import Footer from "@/components/Footer";
-import PickupBookingModal from "@/components/PickupBookingModal";
 import AdminAuthModal from "@/components/ui/admin-auth-modal";
+import { navigateToSellScrap } from "@/lib/sellScrapNav";
 import {
   ChevronDown,
   Building,
@@ -24,11 +25,12 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 
 export default function Home() {
+  const router = useRouter();
   const { theme, toggleTheme } = useTheme();
 
-  const [sellModalOpen, setSellModalOpen] = useState(false);
   const [businessModalOpen, setBusinessModalOpen] = useState(false);
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
   // Check customer session state
   useEffect(() => {
@@ -45,6 +47,8 @@ export default function Home() {
         }
       } catch {
         if (!isCancelled) setCustomer(null);
+      } finally {
+        if (!isCancelled) setAuthChecked(true);
       }
     }
     checkCustomerAuth();
@@ -52,6 +56,10 @@ export default function Home() {
       isCancelled = true;
     };
   }, []);
+
+  const handleSellScrap = () => {
+    navigateToSellScrap(router, authChecked ? customer : "unknown");
+  };
 
   const scrollToNext = () => {
     const el =
@@ -64,7 +72,7 @@ export default function Home() {
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-black dark:text-slate-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white transition-colors duration-200">
       {/* 1. TOP NAVBAR */}
       <Navbar
-        onOpenSellModal={() => setSellModalOpen(true)}
+        onOpenSellModal={handleSellScrap}
         onOpenBusinessModal={() => setBusinessModalOpen(true)}
       />
 
@@ -141,7 +149,7 @@ export default function Home() {
       <CircularEconomy />
 
       {/* OUR SERVICES */}
-      <ServicesSection onContact={() => setSellModalOpen(true)} />
+      <ServicesSection onContact={handleSellScrap} />
 
       {/* HOW IT WORKS */}
       <HowItWorks />
@@ -191,12 +199,6 @@ export default function Home() {
 
       {/* CONTACT SECTION */}
       <ContactSection />
-
-      {/* 6. MODAL: SCHEDULE DOORSTEP PICKUP */}
-      <PickupBookingModal
-        isOpen={sellModalOpen}
-        onClose={() => setSellModalOpen(false)}
-      />
 
       {/* 7. MODAL: FOR BUSINESS */}
       {businessModalOpen && (
@@ -313,7 +315,7 @@ export default function Home() {
 
       {/* 8. FOOTER */}
       <Footer
-        onOpenSellModal={() => setSellModalOpen(true)}
+        onOpenSellModal={handleSellScrap}
         onOpenBusinessModal={() => setBusinessModalOpen(true)}
       />
     </div>

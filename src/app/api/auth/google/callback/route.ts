@@ -5,6 +5,7 @@ import {
   CUSTOMER_SESSION_COOKIE,
   CUSTOMER_SESSION_MAX_AGE,
 } from "@/lib/auth";
+import { sanitizeCallbackUrl } from "@/lib/sellScrapNav";
 
 export const dynamic = "force-dynamic";
 
@@ -168,8 +169,10 @@ export async function GET(request: NextRequest) {
       phone: customer.phone || null,
     });
 
-    // 7. Redirect to /dashboard with session cookie
-    const destinationUrl = new URL("/dashboard", baseUrl);
+    // 7. Redirect to sanitized callbackUrl (or /dashboard) with session cookie
+    const savedCallback = request.cookies.get("kabaadse_oauth_callback")?.value;
+    const safeCallback = sanitizeCallbackUrl(savedCallback, "/dashboard");
+    const destinationUrl = new URL(safeCallback, baseUrl);
     const response = NextResponse.redirect(destinationUrl);
 
     // Set Customer Session HttpOnly cookie
@@ -183,9 +186,18 @@ export async function GET(request: NextRequest) {
       maxAge: CUSTOMER_SESSION_MAX_AGE,
     });
 
-    // Clean up temporary oauth state cookie
+    // Clean up temporary oauth state & callback cookies
     response.cookies.set({
       name: "kabaadse_oauth_state",
+      value: "",
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
+    response.cookies.set({
+      name: "kabaadse_oauth_callback",
       value: "",
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

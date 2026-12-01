@@ -43,6 +43,11 @@ interface PickupBookingModalProps {
   onClose: () => void;
   defaultCity?: string;
   defaultLocality?: string;
+  defaultAddress?: string;
+  defaultPincode?: string;
+  defaultUpiId?: string;
+  defaultName?: string;
+  defaultPhone?: string;
   defaultPickupDate?: string;
   defaultCategory?: string;
   onSuccess?: (pickup: any) => void;
@@ -53,19 +58,24 @@ export default function PickupBookingModal({
   onClose,
   defaultCity = "Patna",
   defaultLocality = "",
+  defaultAddress = "",
+  defaultPincode = "",
+  defaultUpiId = "",
+  defaultName = "",
+  defaultPhone = "",
   defaultPickupDate = "",
   defaultCategory = "",
   onSuccess,
 }: PickupBookingModalProps) {
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState(defaultName);
+  const [customerPhone, setCustomerPhone] = useState(defaultPhone);
   const [city, setCity] = useState(defaultCity);
   const [locality, setLocality] = useState(defaultLocality);
-  const [address, setAddress] = useState("");
-  const [pincode, setPincode] = useState("800001");
+  const [address, setAddress] = useState(defaultAddress);
+  const [pincode, setPincode] = useState(defaultPincode || "800001");
   const [pickupDate, setPickupDate] = useState(defaultPickupDate);
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
-  const [upiId, setUpiId] = useState("");
+  const [upiId, setUpiId] = useState(defaultUpiId);
 
   // Category selections with rates
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(["paper"]);
@@ -76,10 +86,48 @@ export default function PickupBookingModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
   const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null);
+  const [hasSavedDbAddress, setHasSavedDbAddress] = useState<boolean>(false);
 
-  // Auto-fill customer profile details if logged in
+  // Pre-fill & sync saved customer profile (Doorstep Address, Pincode, UPI ID) whenever modal opens
   useEffect(() => {
     let isCancelled = false;
+
+    if (!isOpen) return () => {
+      isCancelled = true;
+    };
+
+    const lsAddress =
+      typeof window !== "undefined" ? localStorage.getItem("kabaadse_customer_address") || "" : "";
+    const lsPincode =
+      typeof window !== "undefined" ? localStorage.getItem("kabaadse_customer_pincode") || "" : "";
+    const lsUpi =
+      typeof window !== "undefined" ? localStorage.getItem("kabaadse_customer_upi") || "" : "";
+
+    const initialAddress = defaultAddress || lsAddress;
+    const extractedPinFromAddr = initialAddress.match(/\b[1-9]\d{5}\b/)?.[0] || "";
+    const initialPincode = defaultPincode || lsPincode || extractedPinFromAddr || "800001";
+    const initialUpi = defaultUpiId || lsUpi;
+
+    if (defaultName) setCustomerName(defaultName);
+    if (defaultPhone) setCustomerPhone(defaultPhone);
+    if (defaultCity) setCity(defaultCity);
+    if (defaultLocality) setLocality(defaultLocality);
+    if (initialAddress) setAddress(initialAddress);
+    setPincode(initialPincode);
+    if (initialUpi) setUpiId(initialUpi);
+    if (defaultPickupDate) setPickupDate(defaultPickupDate);
+
+    if (defaultCategory) {
+      const matched = SCRAP_CATEGORY_OPTIONS.find(
+        (c) =>
+          c.id.toLowerCase().includes(defaultCategory.toLowerCase()) ||
+          c.label.toLowerCase().includes(defaultCategory.toLowerCase())
+      );
+      if (matched) {
+        setSelectedCategoryIds([matched.id]);
+      }
+    }
+
     async function loadCustomerProfile() {
       try {
         const res = await fetch("/api/customer/me", { cache: "no-store" });
@@ -87,48 +135,43 @@ export default function PickupBookingModal({
         const data = await res.json();
         if (data.success && data.customer && !isCancelled) {
           setActiveCustomerId(data.customer.id);
-          setCustomerName((prev) => prev || data.customer.name || "");
-          setCustomerPhone((prev) => prev || data.customer.phone || "");
-          if (data.customer.defaultAddress) {
-            setAddress((prev) => prev || data.customer.defaultAddress || "");
+          setHasSavedDbAddress(Boolean(data.customer.defaultAddress));
+          if (!defaultName && data.customer.name) {
+            setCustomerName((prev) => prev || data.customer.name || "");
+          }
+          if (!defaultPhone && data.customer.phone) {
+            setCustomerPhone((prev) => prev || data.customer.phone || "");
+          }
+          if (!initialAddress && data.customer.defaultAddress) {
+            setAddress(data.customer.defaultAddress);
+            if (!defaultPincode && !lsPincode) {
+              const matchPin = String(data.customer.defaultAddress).match(/\b[1-9]\d{5}\b/)?.[0];
+              if (matchPin) setPincode(matchPin);
+            }
           }
         }
       } catch {
-        // Guest mode fallback
+        // Fallback silently
       }
     }
 
-    if (isOpen) {
-      if (defaultPickupDate) {
-        setPickupDate(defaultPickupDate);
-      }
-      if (defaultCategory) {
-        const matched = SCRAP_CATEGORY_OPTIONS.find((c) =>
-          c.id.toLowerCase().includes(defaultCategory.toLowerCase()) ||
-          c.label.toLowerCase().includes(defaultCategory.toLowerCase())
-        );
-        if (matched) {
-          setSelectedCategoryIds([matched.id]);
-        }
-      }
-      // Load saved UPI from localStorage
-      if (typeof window !== "undefined") {
-        const savedUpi = localStorage.getItem("kabaadse_customer_upi");
-        if (savedUpi) setUpiId((prev) => prev || savedUpi);
-      }
-      loadCustomerProfile();
-    }
+    loadCustomerProfile();
 
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, defaultCategory, defaultPickupDate]);
-
-  // Sync default city/locality
-  useEffect(() => {
-    if (defaultCity) setCity(defaultCity);
-    if (defaultLocality) setLocality(defaultLocality);
-  }, [defaultCity, defaultLocality]);
+  }, [
+    isOpen,
+    defaultAddress,
+    defaultPincode,
+    defaultUpiId,
+    defaultName,
+    defaultPhone,
+    defaultCity,
+    defaultLocality,
+    defaultCategory,
+    defaultPickupDate,
+  ]);
 
   // Minimum date today
   const todayString = useMemo(() => {
@@ -280,9 +323,30 @@ export default function PickupBookingModal({
         throw new Error(data.error || "Unable to schedule doorstep pickup. Please try again.");
       }
 
-      // Save UPI ID to localStorage for future pickups
-      if (upiId.trim() && typeof window !== "undefined") {
-        localStorage.setItem("kabaadse_customer_upi", upiId.trim());
+      // Persist saved address, pincode & UPI ID for future bookings
+      if (typeof window !== "undefined") {
+        if (upiId.trim()) {
+          localStorage.setItem("kabaadse_customer_upi", upiId.trim());
+        }
+        if (pincode.trim()) {
+          localStorage.setItem("kabaadse_customer_pincode", pincode.trim());
+        }
+        if (address.trim()) {
+          localStorage.setItem("kabaadse_customer_address", address.trim());
+        }
+      }
+
+      // If logged in and customer didn't have a saved defaultAddress yet, persist it
+      if (activeCustomerId && !hasSavedDbAddress && address.trim()) {
+        try {
+          await fetch("/api/customer/profile", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ defaultAddress: address.trim() }),
+          });
+        } catch {
+          // Best-effort profile save
+        }
       }
 
       setConfirmedBooking(data.pickup || { id: data.bookingId, ...payload });

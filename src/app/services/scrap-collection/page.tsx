@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
@@ -35,15 +36,19 @@ import {
 } from "lucide-react";
 import { useNavigationTransition } from "@/context/NavigationTransitionContext";
 import ServiceInquiryModal, { SERVICES_DATA } from "@/components/ServiceInquiryModal";
-import PickupBookingModal from "@/components/PickupBookingModal";
+import { navigateToSellScrap } from "@/lib/sellScrapNav";
 
 export default function ScrapCollectionPage() {
+  const router = useRouter();
   const { triggerTransition } = useNavigationTransition();
 
   // Modal states
-  const [sellModalOpen, setSellModalOpen] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [vehicleInquiryOpen, setVehicleInquiryOpen] = useState(false);
+
+  const handleSellScrap = () => {
+    navigateToSellScrap(router);
+  };
 
   // Phone Mockup interactive category states (Defaults to Papers & Plastics)
   const [selectedCategories, setSelectedCategories] = useState<string[]>([
@@ -53,7 +58,7 @@ export default function ScrapCollectionPage() {
 
   // Scroll lock and ESC key handling for all modals
   useEffect(() => {
-    if (sellModalOpen || downloadModalOpen || vehicleInquiryOpen) {
+    if (downloadModalOpen || vehicleInquiryOpen) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "unset";
@@ -61,7 +66,6 @@ export default function ScrapCollectionPage() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setSellModalOpen(false);
         setDownloadModalOpen(false);
         setVehicleInquiryOpen(false);
       }
@@ -72,7 +76,7 @@ export default function ScrapCollectionPage() {
       document.body.style.overflow = "unset";
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [sellModalOpen, downloadModalOpen, vehicleInquiryOpen]);
+  }, [downloadModalOpen, vehicleInquiryOpen]);
 
   const toggleCategory = (id: string) => {
     setSelectedCategories((prev) =>
@@ -85,7 +89,7 @@ export default function ScrapCollectionPage() {
       {/* GLOBAL NAVBAR (Always visible and fixed on service page) */}
       <Navbar
         alwaysVisible={true}
-        onOpenSellModal={() => setSellModalOpen(true)}
+        onOpenSellModal={handleSellScrap}
       />
 
       {/* 1. SECTION 1: HERO & INTERACTIVE BOOKING MOCKUP */}
@@ -109,7 +113,7 @@ export default function ScrapCollectionPage() {
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <button
                 type="button"
-                onClick={() => setSellModalOpen(true)}
+                onClick={handleSellScrap}
                 className="px-7 py-3.5 rounded-full bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-semibold text-sm sm:text-base transition duration-200 shadow-lg shadow-[#5EDC1F]/20 cursor-pointer flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
               >
                 <CalendarCheck className="w-5 h-5 stroke-[2.2]" />
@@ -359,7 +363,7 @@ export default function ScrapCollectionPage() {
                   {/* In-App Action Button */}
                   <button
                     type="button"
-                    onClick={() => setSellModalOpen(true)}
+                    onClick={handleSellScrap}
                     className="w-full py-3 rounded-xl bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-bold text-xs tracking-tight transition duration-150 shadow-md cursor-pointer text-center"
                   >
                     Raise pickup request
@@ -370,6 +374,7 @@ export default function ScrapCollectionPage() {
                 <div className="border-t border-neutral-100 bg-white px-6 py-2.5 flex items-center justify-around text-[10px] font-bold">
                   <button
                     type="button"
+                    onClick={handleSellScrap}
                     className="flex flex-col items-center gap-0.5 text-[#5EDC1F] cursor-pointer"
                   >
                     <Recycle className="w-4 h-4" />
@@ -775,7 +780,7 @@ export default function ScrapCollectionPage() {
               <div className="lg:col-span-4 flex justify-start lg:justify-end">
                 <button
                   type="button"
-                  onClick={() => setSellModalOpen(true)}
+                  onClick={handleSellScrap}
                   className="px-6 py-3.5 rounded-full bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-bold text-sm tracking-wide transition cursor-pointer shadow-lg shadow-[#5EDC1F]/20"
                 >
                   Partner Your Society
@@ -1175,7 +1180,7 @@ export default function ScrapCollectionPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setSellModalOpen(true)}
+                onClick={handleSellScrap}
                 className="w-full py-3 rounded-full bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-bold text-xs tracking-tight transition cursor-pointer mt-4 text-center"
               >
                 Book Doorstep Pickup Now
@@ -1187,16 +1192,8 @@ export default function ScrapCollectionPage() {
 
       {/* GLOBAL FOOTER */}
       <Footer
-        onOpenSellModal={() => setSellModalOpen(true)}
-        onOpenBusinessModal={() => setSellModalOpen(true)}
-      />
-
-      {/* PICKUP BOOKING MODAL */}
-      <PickupBookingModal
-        isOpen={sellModalOpen}
-        onClose={() => setSellModalOpen(false)}
-        defaultCity="Patna"
-        defaultLocality="Boring Road"
+        onOpenSellModal={handleSellScrap}
+        onOpenBusinessModal={handleSellScrap}
       />
 
       {/* DOWNLOAD THE APP MODAL */}
@@ -1256,7 +1253,7 @@ export default function ScrapCollectionPage() {
                 type="button"
                 onClick={() => {
                   setDownloadModalOpen(false);
-                  setSellModalOpen(true);
+                  handleSellScrap();
                 }}
                 className="w-full py-3 rounded-xl bg-[#5EDC1F] hover:bg-[#52c41b] text-black font-extrabold text-xs shadow-md transition cursor-pointer"
               >
