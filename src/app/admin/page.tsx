@@ -49,6 +49,7 @@ interface PickupItem {
   upiId?: string | null;
   payoutRef?: string | null;
   payoutStatus?: string | null;
+  cancellationReason?: string | null;
   collectorName?: string | null;
   items?: any;
   finalBreakdown?: any;
@@ -1007,17 +1008,23 @@ export default function AdminDashboardPage() {
                                 <Truck className="w-3 h-3 text-emerald-500 shrink-0" />
                                 <span className="truncate">{item.collectorName}</span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAssigningCollectorId(item.id);
-                                  setCollectorInput(item.collectorName || "");
-                                }}
-                                className="text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline mt-0.5 cursor-pointer block"
-                              >
-                                Reassign
-                              </button>
+                              {!["CANCELLED", "COMPLETED"].includes(currentStatus) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAssigningCollectorId(item.id);
+                                    setCollectorInput(item.collectorName || "");
+                                  }}
+                                  className="text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline mt-0.5 cursor-pointer block"
+                                >
+                                  Reassign
+                                </button>
+                              )}
                             </div>
+                          ) : ["CANCELLED", "COMPLETED"].includes(currentStatus) ? (
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                              {currentStatus === "CANCELLED" ? "Not assigned" : "—"}
+                            </span>
                           ) : (
                             <button
                               type="button"
@@ -1110,6 +1117,14 @@ export default function AdminDashboardPage() {
                               Cancelled
                             </option>
                           </select>
+                          {currentStatus === "CANCELLED" && item.cancellationReason && (
+                            <div
+                              className="text-[10px] text-rose-600 dark:text-rose-400 mt-1 max-w-[160px] leading-snug"
+                              title={item.cancellationReason}
+                            >
+                              Reason: {item.cancellationReason}
+                            </div>
+                          )}
                         </td>
 
                         {/* Actions */}
@@ -1556,6 +1571,18 @@ export default function AdminDashboardPage() {
                   </span>
                 </div>
               )}
+
+              {selectedPickupDetails.status === "CANCELLED" &&
+                selectedPickupDetails.cancellationReason && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400 block text-[11px]">
+                      Cancellation Reason
+                    </span>
+                    <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {selectedPickupDetails.cancellationReason}
+                    </span>
+                  </div>
+                )}
 
               {selectedPickupDetails.totalPayoutInr ? (
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center">

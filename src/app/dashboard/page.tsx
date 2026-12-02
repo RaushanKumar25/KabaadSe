@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import BrandLogo from "@/components/BrandLogo";
-import PickupBookingModal from "@/components/PickupBookingModal";
+import PickupBookingModal, { TIME_SLOTS } from "@/components/PickupBookingModal";
 import { PickupTrackingParallaxCard } from "@/components/ui/pickup-tracking-parallax-card";
 import { KnowAboutKabad } from "@/components/ui/know-about-kabad";
 import { VirtualPaperCalendar } from "@/components/ui/virtual-paper-calendar";
@@ -78,6 +78,7 @@ interface CustomerPickup {
   upiId?: string | null;
   payoutRef?: string | null;
   payoutStatus?: string | null;
+  cancellationReason?: string | null;
   createdAt: string;
 }
 
@@ -160,8 +161,12 @@ export default function CustomerDashboardPage() {
 
   // Slide-Over Detail & Receipt Drawer States
   const [drawerPickup, setDrawerPickup] = useState<CustomerPickup | null>(null);
-  const [isRescheduling, setIsRescheduling] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState<CustomerPickup | null>(null);
   const [newRescheduleDate, setNewRescheduleDate] = useState("");
+  const [newRescheduleTimeSlot, setNewRescheduleTimeSlot] = useState(TIME_SLOTS[0]);
+  const [cancelTarget, setCancelTarget] = useState<CustomerPickup | null>(null);
+  const [selectedCancelReason, setSelectedCancelReason] = useState("Changed plans");
+  const [customCancelReason, setCustomCancelReason] = useState("");
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -460,11 +465,35 @@ export default function CustomerDashboardPage() {
     setIsBookingModalOpen(true);
   };
 
-  // Handle Booking Cancellation
-  const handleCancelPickup = async (id: string) => {
-    if (!window.confirm("Are you sure you want to cancel this doorstep scrap pickup?")) {
-      return;
-    }
+  const openRescheduleModal = (pickup: CustomerPickup) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setRescheduleTarget(pickup);
+    setNewRescheduleDate(
+      pickup.pickupDate || new Date().toISOString().split("T")[0]
+    );
+    setNewRescheduleTimeSlot(pickup.timeSlot || TIME_SLOTS[0]);
+  };
+
+  const openCancelModal = (pickup: CustomerPickup) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setCancelTarget(pickup);
+    setSelectedCancelReason("Changed plans");
+    setCustomCancelReason("");
+  };
+
+  // Handle Booking Cancellation (via Confirmation Modal)
+  const handleCancelPickup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+
+    const id = cancelTarget.id;
+    const finalReason =
+      selectedCancelReason === "Other"
+        ? customCancelReason.trim() || "Cancelled by customer"
+        : selectedCancelReason;
+
     setIsSubmittingAction(true);
     setActionError(null);
     setActionSuccess(null);
@@ -472,17 +501,30 @@ export default function CustomerDashboardPage() {
       const res = await fetch(`/api/pickups/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "CANCELLED" }),
+        body: JSON.stringify({
+          action: "CANCEL",
+          cancellationReason: finalReason,
+        }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setActionSuccess("Pickup has been successfully cancelled.");
         setPickups((prev) =>
-          prev.map((p) => (p.id === id ? { ...p, status: "CANCELLED" } : p))
+          prev.map((p) =>
+            p.id === id
+              ? { ...p, status: "CANCELLED", cancellationReason: finalReason }
+              : p
+          )
         );
         if (drawerPickup?.id === id) {
-          setDrawerPickup({ ...drawerPickup, status: "CANCELLED" });
+          setDrawerPickup({
+            ...drawerPickup,
+            status: "CANCELLED",
+            cancellationReason: finalReason,
+          });
         }
+        setCancelTarget(null);
+        fetchData();
       } else {
         setActionError(data.error || "Failed to cancel pickup.");
       }
@@ -493,12 +535,19 @@ export default function CustomerDashboardPage() {
     }
   };
 
-  // Handle Reschedule Slot
-  const handleReschedulePickup = async (id: string) => {
+  // Handle Reschedule Slot (via Reschedule Modal)
+  const handleReschedulePickup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
     if (!newRescheduleDate) {
       setActionError("Please choose a valid new pickup date.");
       return;
     }
+
+    const id = rescheduleTarget.id;
+    const wasAssigned =
+      (rescheduleTarget.status || "").toUpperCase() === "ASSIGNED";
+
     setIsSubmittingAction(true);
     setActionError(null);
     setActionSuccess(null);
@@ -506,20 +555,43 @@ export default function CustomerDashboardPage() {
       const res = await fetch(`/api/pickups/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pickupDate: newRescheduleDate }),
+        body: JSON.stringify({
+          action: "RESCHEDULE",
+          pickupDate: newRescheduleDate,
+          timeSlot: newRescheduleTimeSlot,
+        }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setActionSuccess(`Pickup slot rescheduled for ${newRescheduleDate}`);
-        setIsRescheduling(false);
+        const nextStatus = wasAssigned ? "PENDING" : rescheduleTarget.status;
+        const nextCollector = wasAssigned ? null : rescheduleTarget.collectorName;
+        setActionSuccess(
+          `Pickup rescheduled for ${newRescheduleDate} (${newRescheduleTimeSlot})`
+        );
         setPickups((prev) =>
           prev.map((p) =>
-            p.id === id ? { ...p, pickupDate: newRescheduleDate } : p
+            p.id === id
+              ? {
+                  ...p,
+                  pickupDate: newRescheduleDate,
+                  timeSlot: newRescheduleTimeSlot,
+                  status: nextStatus,
+                  collectorName: nextCollector,
+                }
+              : p
           )
         );
         if (drawerPickup?.id === id) {
-          setDrawerPickup({ ...drawerPickup, pickupDate: newRescheduleDate });
+          setDrawerPickup({
+            ...drawerPickup,
+            pickupDate: newRescheduleDate,
+            timeSlot: newRescheduleTimeSlot,
+            status: nextStatus,
+            collectorName: nextCollector,
+          });
         }
+        setRescheduleTarget(null);
+        fetchData();
       } else {
         setActionError(data.error || "Failed to reschedule slot.");
       }
@@ -1056,12 +1128,16 @@ export default function CustomerDashboardPage() {
               )}
 
               {selectedActivePickup ? (
-                <div className="h-full flex flex-col justify-between">
+                <div className="h-full flex flex-col justify-between space-y-3">
                   <PickupTrackingParallaxCard
                     bookingId={selectedActivePickup.id}
                     scrapSummary={selectedActivePickup.scrapTypes}
                     status={selectedActivePickup.status}
-                    scheduledSlot={selectedActivePickup.pickupDate}
+                    scheduledSlot={
+                      selectedActivePickup.timeSlot
+                        ? `${selectedActivePickup.pickupDate} • ${selectedActivePickup.timeSlot}`
+                        : selectedActivePickup.pickupDate
+                    }
                     estimatedWeightKg={
                       selectedActivePickup.actualWeightKg
                         ? `${selectedActivePickup.actualWeightKg} kg`
@@ -1071,6 +1147,34 @@ export default function CustomerDashboardPage() {
                     badgeLabel={selectedActivePickup.locality}
                     onSelect={() => setDrawerPickup(selectedActivePickup)}
                   />
+
+                  {["PENDING", "ASSIGNED"].includes(
+                    (selectedActivePickup.status || "").toUpperCase()
+                  ) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-none bg-white dark:bg-zinc-900/80 border border-slate-200 dark:border-white/10 shadow-xs">
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                        Need to adjust your pickup slot?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openRescheduleModal(selectedActivePickup)}
+                          className="px-3.5 py-1.5 rounded-none bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>Reschedule</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCancelModal(selectedActivePickup)}
+                          className="px-3.5 py-1.5 rounded-none bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/60 text-xs font-semibold text-red-600 dark:text-red-300 flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Cancel Pickup</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-none border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-900/80 p-8 text-center space-y-4 shadow-xl backdrop-blur-xl h-full flex flex-col items-center justify-center">
@@ -1392,11 +1496,23 @@ export default function CustomerDashboardPage() {
                         <div className="text-xs text-slate-500 truncate max-w-lg">
                           {pickup.address}
                         </div>
+
+                        {pickup.timeSlot && (
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            Slot: {pickup.timeSlot}
+                          </div>
+                        )}
+
+                        {pickup.status === "CANCELLED" && pickup.cancellationReason && (
+                          <div className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                            Cancelled: {pickup.cancellationReason}
+                          </div>
+                        )}
                       </div>
 
-                      {/* Right: Load, Payout & Details Button */}
-                      <div className="flex items-center justify-between md:justify-end gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-slate-200 dark:border-slate-800/80">
-                        <div className="text-left md:text-right">
+                      {/* Right: Load, Payout & Actions */}
+                      <div className="flex flex-wrap items-center justify-between md:justify-end gap-2.5 pt-3 md:pt-0 border-t md:border-t-0 border-slate-200 dark:border-slate-800/80">
+                        <div className="text-left md:text-right mr-1">
                           {pickup.finalPayoutInr ? (
                             <>
                               <span className="text-xs text-slate-500 dark:text-zinc-400 font-medium block">
@@ -1417,6 +1533,36 @@ export default function CustomerDashboardPage() {
                             </>
                           )}
                         </div>
+
+                        {["PENDING", "ASSIGNED"].includes(
+                          (pickup.status || "").toUpperCase()
+                        ) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openRescheduleModal(pickup);
+                              }}
+                              className="px-3 py-2 rounded-none bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                            >
+                              <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>Reschedule</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCancelModal(pickup);
+                              }}
+                              className="px-3 py-2 rounded-none bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/60 text-xs font-semibold text-red-600 dark:text-red-300 flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Cancel Pickup</span>
+                            </button>
+                          </>
+                        )}
 
                         <button
                           type="button"
@@ -1449,7 +1595,6 @@ export default function CustomerDashboardPage() {
             className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
             onClick={() => {
               setDrawerPickup(null);
-              setIsRescheduling(false);
               setActionError(null);
               setActionSuccess(null);
             }}
@@ -1491,7 +1636,6 @@ export default function CustomerDashboardPage() {
                   type="button"
                   onClick={() => {
                     setDrawerPickup(null);
-                    setIsRescheduling(false);
                   }}
                   className="p-1.5 rounded-none text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition cursor-pointer shadow-xs"
                 >
@@ -1739,6 +1883,11 @@ export default function CustomerDashboardPage() {
                     <div>
                       <span className="text-xs text-slate-500 block">Scheduled Date</span>
                       <span className="text-slate-900 dark:text-white tabular-nums">{drawerPickup.pickupDate}</span>
+                      {drawerPickup.timeSlot && (
+                        <span className="block text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                          {drawerPickup.timeSlot}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1751,93 +1900,41 @@ export default function CustomerDashboardPage() {
                     <span className="text-xs text-slate-500 block">Scrap Items</span>
                     <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{drawerPickup.scrapTypes}</span>
                   </div>
-                </div>
 
-                {/* Reschedule Slot Inline Card */}
-                {isRescheduling && (
-                  <div className="rounded-none bg-white dark:bg-slate-900 border border-emerald-500/40 p-5 space-y-3 shadow-md">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-950 dark:text-white flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        <span>Select New Pickup Date</span>
+                  {drawerPickup.status === "CANCELLED" && drawerPickup.cancellationReason && (
+                    <div className="border-t border-slate-200 dark:border-slate-800 pt-2">
+                      <span className="text-xs text-slate-500 block">Cancellation Reason</span>
+                      <span className="text-rose-600 dark:text-rose-400 font-medium">
+                        {drawerPickup.cancellationReason}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsRescheduling(false)}
-                        className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white cursor-pointer"
-                      >
-                        Cancel
-                      </button>
                     </div>
-
-                    <div className="space-y-2">
-                      <input
-                        type="date"
-                        min={new Date().toISOString().split("T")[0]}
-                        value={newRescheduleDate}
-                        onChange={(e) => setNewRescheduleDate(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500"
-                      />
-
-                      <div className="flex items-center gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const d = new Date();
-                            d.setDate(d.getDate() + 1);
-                            setNewRescheduleDate(d.toISOString().split("T")[0]);
-                          }}
-                          className="px-3 py-1.5 rounded-none bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
-                        >
-                          Tomorrow
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const d = new Date();
-                            d.setDate(d.getDate() + 2);
-                            setNewRescheduleDate(d.toISOString().split("T")[0]);
-                          }}
-                          className="px-3 py-1.5 rounded-none bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
-                        >
-                          In 2 Days
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isSubmittingAction || !newRescheduleDate}
-                      onClick={() => handleReschedulePickup(drawerPickup.id)}
-                      className="w-full py-2.5 rounded-none bg-[#15803D] hover:bg-[#166534] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
-                    >
-                      {isSubmittingAction ? "Updating Slot..." : "Confirm New Slot"}
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* Drawer Footer Actions */}
               <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0F172A]/90 space-y-2.5">
-                {["PENDING", "CONFIRMED"].includes(drawerPickup.status) && (
+                {["PENDING", "ASSIGNED"].includes(
+                  (drawerPickup.status || "").toUpperCase()
+                ) && (
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setIsRescheduling(!isRescheduling)}
+                      onClick={() => openRescheduleModal(drawerPickup)}
                       className="flex-1 py-2.5 px-4 rounded-none bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
                     >
                       <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>Reschedule Slot</span>
+                      <span>Reschedule</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={isSubmittingAction}
-                      onClick={() => handleCancelPickup(drawerPickup.id)}
+                      onClick={() => openCancelModal(drawerPickup)}
                       className="py-2.5 px-4 rounded-none bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/60 text-red-600 dark:text-red-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
                     >
                       <X className="w-3.5 h-3.5" />
-                      <span>Cancel</span>
+                      <span>Cancel Pickup</span>
                     </button>
                   </div>
                 )}
@@ -1898,6 +1995,261 @@ export default function CustomerDashboardPage() {
         defaultPickupDate={preselectedDate}
         defaultCategory={preselectedCategory}
       />
+
+      {/* Reschedule Pickup Modal */}
+      {rescheduleTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => {
+            if (!isSubmittingAction) {
+              setRescheduleTarget(null);
+              setActionError(null);
+            }
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-none bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-6 text-slate-900 dark:text-slate-100 shadow-2xl space-y-5"
+          >
+            <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div>
+                <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  #KB-{rescheduleTarget.id.slice(-6).toUpperCase()}
+                </span>
+                <h3 className="text-lg font-bold text-slate-950 dark:text-white tracking-tight mt-0.5">
+                  Reschedule Pickup Slot
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Choose a convenient new date and collection window.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingAction}
+                onClick={() => {
+                  setRescheduleTarget(null);
+                  setActionError(null);
+                }}
+                className="p-1.5 rounded-none text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {rescheduleTarget.status === "ASSIGNED" && (
+              <div className="p-3 rounded-none bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300 text-xs">
+                Note: This pickup has a collector assigned. Rescheduling will return it to{" "}
+                <strong className="font-semibold">Booked (Pending)</strong> so dispatch can re-confirm a partner for your new slot.
+              </div>
+            )}
+
+            {actionError && (
+              <div className="p-3 rounded-none bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs">
+                {actionError}
+              </div>
+            )}
+
+            <form onSubmit={handleReschedulePickup} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  New Pickup Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={new Date().toISOString().split("T")[0]}
+                  value={newRescheduleDate}
+                  onChange={(e) => setNewRescheduleDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500"
+                />
+                <div className="flex items-center gap-2 mt-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() + 1);
+                      setNewRescheduleDate(d.toISOString().split("T")[0]);
+                    }}
+                    className="px-3 py-1.5 rounded-none bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                  >
+                    Tomorrow
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() + 2);
+                      setNewRescheduleDate(d.toISOString().split("T")[0]);
+                    }}
+                    className="px-3 py-1.5 rounded-none bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                  >
+                    In 2 Days
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Preferred Time Slot *
+                </label>
+                <select
+                  value={newRescheduleTimeSlot}
+                  onChange={(e) => setNewRescheduleTimeSlot(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500 cursor-pointer"
+                >
+                  {TIME_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isSubmittingAction}
+                  onClick={() => {
+                    setRescheduleTarget(null);
+                    setActionError(null);
+                  }}
+                  className="py-2.5 px-4 rounded-none bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Keep Current
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingAction || !newRescheduleDate}
+                  className="flex-1 py-2.5 px-4 rounded-none bg-[#15803D] hover:bg-[#166534] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingAction ? "Updating Slot..." : "Confirm New Slot"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Pickup Confirmation Modal */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => {
+            if (!isSubmittingAction) {
+              setCancelTarget(null);
+              setActionError(null);
+            }
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-none bg-white dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-6 text-slate-900 dark:text-slate-100 shadow-2xl space-y-5"
+          >
+            <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div>
+                <span className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400">
+                  #KB-{cancelTarget.id.slice(-6).toUpperCase()}
+                </span>
+                <h3 className="text-lg font-bold text-slate-950 dark:text-white tracking-tight mt-0.5">
+                  Cancel Doorstep Pickup?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Let us know why you&apos;re cancelling so we can improve your experience.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingAction}
+                onClick={() => {
+                  setCancelTarget(null);
+                  setActionError(null);
+                }}
+                className="p-1.5 rounded-none text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {actionError && (
+              <div className="p-3 rounded-none bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs">
+                {actionError}
+              </div>
+            )}
+
+            <form onSubmit={handleCancelPickup} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  Reason for Cancellation
+                </label>
+                <select
+                  value={selectedCancelReason}
+                  onChange={(e) => setSelectedCancelReason(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-rose-500 cursor-pointer"
+                >
+                  <option value="Changed plans">Changed plans</option>
+                  <option value="Need to add more items">Need to add more items</option>
+                  <option value="Booked wrong slot">Booked wrong slot</option>
+                  <option value="Not available at pickup address">
+                    Not available at pickup address
+                  </option>
+                  <option value="Other">Other reason</option>
+                </select>
+              </div>
+
+              {selectedCancelReason === "Other" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Additional Details (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={customCancelReason}
+                    onChange={(e) => setCustomCancelReason(e.target.value)}
+                    placeholder="Tell us briefly why you'd like to cancel..."
+                    className="w-full px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-rose-500 resize-none"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isSubmittingAction}
+                  onClick={() => {
+                    setCancelTarget(null);
+                    setActionError(null);
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-none bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Keep Pickup
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingAction}
+                  className="flex-1 py-2.5 px-4 rounded-none bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingAction ? "Cancelling..." : "Confirm Cancellation"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Action Feedback Toast on Dashboard */}
+      {actionSuccess && !drawerPickup && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-none bg-white dark:bg-[#0B0F19] border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-semibold shadow-2xl">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>{actionSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            className="ml-2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

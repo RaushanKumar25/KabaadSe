@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
       upiId: p.upiId,
       payoutRef: p.payoutRef,
       payoutStatus: p.payoutStatus,
+      cancellationReason: p.cancellationReason || null,
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     }));

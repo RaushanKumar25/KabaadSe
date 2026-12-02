@@ -146,10 +146,12 @@ export async function PATCH(
     }
 
     const {
+      action,
       status,
       pickupDate,
       scheduledDate,
       timeSlot,
+      cancellationReason,
       collectorName,
       actualWeightKg,
       totalPayoutInr,
@@ -160,106 +162,173 @@ export async function PATCH(
       payoutStatus,
     } = body || {};
 
-    // Retrieve existing record to check ownership & rules
-    let existingPickup: any = null;
-    try {
-      existingPickup = await withDbTimeout(
-        prisma.pickupRequest.findUnique({
-          where: { id },
-        })
+    // Retrieve existing record to check ownership & state machine rules
+    const existingPickup = await withDbTimeout(
+      prisma.pickupRequest.findUnique({
+        where: { id },
+      }),
+      15000
+    );
+
+    if (!existingPickup) {
+      return NextResponse.json(
+        { success: false, error: "Pickup booking not found." },
+        { status: 404 }
       );
-    } catch (dbErr: any) {
-      console.warn(`Could not fetch existing pickup ${id}:`, dbErr?.message);
     }
 
-    // Customer-specific security & authorization
+    const existingStatus = (existingPickup.status || "PENDING").toUpperCase();
+    const updateData: Record<string, any> = {};
+
+    // Customer-specific security, ownership, and state-machine enforcement
     const isCustomer = !adminSession.valid && customerSession.valid;
     if (isCustomer) {
       const cust = customerSession.customer!;
-      if (
-        existingPickup &&
-        existingPickup.customerId !== cust.id &&
-        existingPickup.userId !== cust.id &&
-        existingPickup.customerPhone !== cust.phone
-      ) {
+      const ownsByUser = Boolean(existingPickup.userId && existingPickup.userId === cust.id);
+      const ownsByCustomer = Boolean(
+        existingPickup.customerId && existingPickup.customerId === cust.id
+      );
+      const ownsByPhone = Boolean(
+        cust.phone && existingPickup.customerPhone === cust.phone
+      );
+
+      if (!ownsByUser && !ownsByCustomer && !ownsByPhone) {
         return NextResponse.json(
           { success: false, error: "Forbidden: You are not authorized to modify this booking." },
           { status: 403 }
         );
       }
 
-      // Customer can only cancel or reschedule pending bookings
-      if (existingPickup && !["PENDING", "ASSIGNED"].includes(existingPickup.status)) {
+      // Enforce state machine: customer may only reschedule or cancel PENDING / ASSIGNED pickups
+      if (!["PENDING", "ASSIGNED"].includes(existingStatus)) {
         return NextResponse.json(
           {
             success: false,
-            error: `Cannot modify a pickup that is already ${existingPickup.status.toLowerCase()}.`,
+            error: `Cannot modify a pickup with status ${existingStatus}. Only PENDING or ASSIGNED pickups can be rescheduled or cancelled.`,
           },
           { status: 400 }
         );
       }
 
-      if (status && status.toUpperCase() !== "CANCELLED") {
+      const normalizedAction = typeof action === "string" ? action.trim().toUpperCase() : "";
+
+      if (
+        normalizedAction === "RESCHEDULE" ||
+        (!normalizedAction && (pickupDate || scheduledDate) && !status)
+      ) {
+        const targetDate = scheduledDate || pickupDate;
+        if (!targetDate) {
+          return NextResponse.json(
+            { success: false, error: "A valid new pickup date is required to reschedule." },
+            { status: 400 }
+          );
+        }
+
+        const parsedDate = new Date(targetDate);
+        if (isNaN(parsedDate.getTime())) {
+          return NextResponse.json(
+            { success: false, error: "Invalid pickup date format." },
+            { status: 400 }
+          );
+        }
+
+        if (!timeSlot || typeof timeSlot !== "string" || !timeSlot.trim()) {
+          return NextResponse.json(
+            { success: false, error: "Please select a valid pickup time slot." },
+            { status: 400 }
+          );
+        }
+
+        updateData.pickupDate = parsedDate;
+        updateData.scheduledDate = parsedDate;
+        updateData.timeSlot = timeSlot.trim();
+
+        // Reset ASSIGNED pickups back to PENDING so dispatchers re-confirm collector assignment
+        if (existingStatus === "ASSIGNED") {
+          updateData.status = "PENDING";
+          updateData.collectorName = null;
+        }
+      } else if (
+        normalizedAction === "CANCEL" ||
+        (!normalizedAction && typeof status === "string" && status.toUpperCase() === "CANCELLED")
+      ) {
+        updateData.status = "CANCELLED";
+        if (typeof cancellationReason === "string" && cancellationReason.trim()) {
+          updateData.cancellationReason = cancellationReason.trim().slice(0, 300);
+        }
+      } else if (status && String(status).toUpperCase() !== "CANCELLED") {
         return NextResponse.json(
           {
             success: false,
-            error: "Customers may only cancel a booking. Other status updates are reserved for dispatchers.",
+            error: "Customers may only reschedule or cancel a booking. Other status updates are reserved for dispatchers.",
           },
           { status: 403 }
         );
+      } else {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Invalid action. Supported actions are RESCHEDULE and CANCEL.",
+          },
+          { status: 400 }
+        );
       }
-    }
-
-    // Construct update data
-    const updateData: Record<string, any> = {};
-
-    if (status !== undefined) {
-      updateData.status = String(status).toUpperCase();
-    }
-
-    const targetDate = scheduledDate || pickupDate;
-    if (targetDate) {
-      const parsedDate = new Date(targetDate);
-      if (!isNaN(parsedDate.getTime())) {
-        updateData.scheduledDate = parsedDate;
-        updateData.pickupDate = parsedDate;
+    } else {
+      // Admin / Dispatcher updates
+      if (status !== undefined) {
+        updateData.status = String(status).toUpperCase();
       }
-    }
 
-    if (timeSlot !== undefined) {
-      updateData.timeSlot = String(timeSlot).trim();
-    }
+      const targetDate = scheduledDate || pickupDate;
+      if (targetDate) {
+        const parsedDate = new Date(targetDate);
+        if (!isNaN(parsedDate.getTime())) {
+          updateData.scheduledDate = parsedDate;
+          updateData.pickupDate = parsedDate;
+        }
+      }
 
-    if (collectorName !== undefined) {
-      updateData.collectorName = collectorName ? String(collectorName).trim() : null;
-    }
+      if (timeSlot !== undefined) {
+        updateData.timeSlot = String(timeSlot).trim();
+      }
 
-    if (actualWeightKg !== undefined) {
-      const weight = Number(actualWeightKg);
-      updateData.actualWeightKg = isNaN(weight) ? null : weight;
-    }
+      if (cancellationReason !== undefined) {
+        updateData.cancellationReason = cancellationReason
+          ? String(cancellationReason).trim()
+          : null;
+      }
 
-    const resolvedPayout = totalPayoutInr !== undefined ? totalPayoutInr : finalPayoutInr;
-    if (resolvedPayout !== undefined) {
-      const payout = Number(resolvedPayout);
-      updateData.totalPayoutInr = isNaN(payout) ? null : payout;
-      updateData.finalPayoutInr = isNaN(payout) ? null : payout;
-    }
+      if (collectorName !== undefined) {
+        updateData.collectorName = collectorName ? String(collectorName).trim() : null;
+      }
 
-    if (finalBreakdown !== undefined) {
-      updateData.finalBreakdown = finalBreakdown;
-    }
+      if (actualWeightKg !== undefined) {
+        const weight = Number(actualWeightKg);
+        updateData.actualWeightKg = isNaN(weight) ? null : weight;
+      }
 
-    if (upiId !== undefined) {
-      updateData.upiId = upiId ? String(upiId).trim() : null;
-    }
+      const resolvedPayout = totalPayoutInr !== undefined ? totalPayoutInr : finalPayoutInr;
+      if (resolvedPayout !== undefined) {
+        const payout = Number(resolvedPayout);
+        updateData.totalPayoutInr = isNaN(payout) ? null : payout;
+        updateData.finalPayoutInr = isNaN(payout) ? null : payout;
+      }
 
-    if (payoutRef !== undefined) {
-      updateData.payoutRef = payoutRef ? String(payoutRef).trim() : null;
-    }
+      if (finalBreakdown !== undefined) {
+        updateData.finalBreakdown = finalBreakdown;
+      }
 
-    if (payoutStatus !== undefined) {
-      updateData.payoutStatus = String(payoutStatus).toUpperCase();
+      if (upiId !== undefined) {
+        updateData.upiId = upiId ? String(upiId).trim() : null;
+      }
+
+      if (payoutRef !== undefined) {
+        updateData.payoutRef = payoutRef ? String(payoutRef).trim() : null;
+      }
+
+      if (payoutStatus !== undefined) {
+        updateData.payoutStatus = String(payoutStatus).toUpperCase();
+      }
     }
 
     const updatedPickup = await withDbTimeout(

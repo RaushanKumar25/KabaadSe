@@ -75,9 +75,10 @@ model PickupRequest {
   totalPayoutInr    Float?
   finalPayoutInr    Float?
   finalBreakdown    Json?
-  upiId             String?
-  payoutStatus      String?   @default("PENDING")
-  payoutRef         String?
-  createdAt         DateTime  @default(now())
+  upiId              String?
+  payoutStatus       String?   @default("PENDING")
+  payoutRef          String?
+  cancellationReason String?
+  createdAt          DateTime  @default(now())
   updatedAt         DateTime  @updatedAt @default(now())
 }
