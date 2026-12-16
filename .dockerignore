@@ -1,0 +1,29 @@
+# Dependencies & build artifacts
+node_modules
+.next
+out
+build
+coverage
+.vercel
+
+# Version control & local IDE
+.git
+.gitignore
+.vscode
+
+# Local environment & secret files
+.env*
+
+# Terraform state & providers
+terraform/.terraform
+terraform/*.tfstate
+terraform/*.tfstate.*
+
+# Logs & OS caches
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
