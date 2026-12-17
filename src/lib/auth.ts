@@ -14,6 +14,7 @@ export interface CustomerSessionPayload {
 function getSecretKey(): string {
   return (
     process.env.ADMIN_SESSION_SECRET ||
+    process.env.JWT_SECRET ||
     "kabaadse_default_production_ready_secret_key_32bytes"
   );
 }
